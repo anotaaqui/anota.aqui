@@ -5,6 +5,19 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.60] - 2026-11-26
+
+### Adicionado
+- Reinício do console sem fechar o Firefox, encerrando a sessão BiDi com `session.end`.
+- Endpoint `/api/shutdown` e script `scripts/restart-console.ps1` para manter o navegador aberto.
+- O console reconecta ao BiDi ao subir, preservando a aba e a sessão do WhatsApp Web.
+
+### Corrigido
+- Evita o erro “Maximum number of active sessions” ao reiniciar apenas o console.
+
+### Verificação
+- 210 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.59] - 2026-11-26
 
 ### Corrigido

@@ -1927,6 +1927,16 @@ class Handler(BaseHTTPRequestHandler):
                 expenses.delete_rule(conn, str(body.get("id") or ""))
                 self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
                 return
+            if path == "/api/shutdown":
+                self._json(200, {"ok": True})
+                try:
+                    whatsapp_bidi.shutdown()
+                except Exception:  # noqa: BLE001
+                    pass
+                threading.Thread(
+                    target=self.server.shutdown, daemon=True
+                ).start()
+                return
             if path == "/api/notifications/read":
                 if body.get("all"):
                     mark_all_read(conn)
