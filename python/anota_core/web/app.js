@@ -727,7 +727,6 @@ function kitchenTiming(order) {
   const deliveryStart = first(["out_for_delivery"]);
   const deliveryEnd = first(["delivered"]);
   return {
-    events,
     total: minutesSince(order.created_at),
     kitchen: kitchenStart && kitchenEnd && kitchenEnd > kitchenStart
       ? Math.round((kitchenEnd - kitchenStart) / 60_000)
@@ -776,19 +775,6 @@ function ticket(order, action, tolerance = 25) {
       ${timing.kitchen != null ? `<span>Cozinha ${timing.kitchen} min</span>` : ""}
       ${timing.delivery != null ? `<span>Entrega ${timing.delivery} min</span>` : timing.deliveryElapsed != null ? `<span>Em entrega ${timing.deliveryElapsed} min</span>` : ""}
     </div>
-    <details class="ticket-timeline" open>
-      <summary>Tempos dos eventos</summary>
-      <div class="ticket-events">
-        ${timing.events.length ? timing.events.map((event, index) => {
-          const previous = index ? timing.events[index - 1].ts : null;
-          const delta = previous ? Math.round((event.ts - previous) / 60_000) : null;
-          const label = event.meta?.adjustment === "discount"
-            ? "Desconto"
-            : (STATUS[event.to_status]?.[0] || event.to_status);
-          return `<div class="ticket-event"><span>${esc(label)}</span><span>${kitchenClock(event.ts)}${delta != null ? ` · +${delta} min` : ""}</span></div>`;
-        }).join("") : `<div class="ticket-event"><span>Sem eventos.</span><span></span></div>`}
-      </div>
-    </details>
     <div class="ticket-foot">
       <span class="total">${money(order.total_cents)}</span>
       <div class="row">${pickup}${primary}<button class="btn sm ghost" data-action="open-order" data-id="${order.id}">Ver</button></div>

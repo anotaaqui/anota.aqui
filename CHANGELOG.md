@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.32] - 2026-11-26
+
+### Ajustado
+- Removida a linha do tempo "Tempos dos eventos" do cartão da cozinha, que ficou confusa.
+- O cartão mantém apenas os tempos resumidos: pedido, cozinha, entrega e tempo por item.
+
+### Verificação
+- 151 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.31] - 2026-11-26
 
 ### Ajustado
