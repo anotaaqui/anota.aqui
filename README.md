@@ -62,4 +62,4 @@ python tools/check-invariants.py
 
 ## Estado
 
-F0 concluído no que não depende de hardware ou sessão logada. F1 em andamento: banco, FSM, pedido e caixa de saída com 30 testes verdes.
+F1 concluído: banco, FSM, pedidos, caixa de saída, servidor MCP e native host, com 48 testes e dois binários verificáveis. F2 (console da extensão e KDS) é o próximo bloco.

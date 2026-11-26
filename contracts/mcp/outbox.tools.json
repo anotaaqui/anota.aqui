@@ -1,13 +1,37 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "anota.aqui MCP — tools da caixa de saida",
-  "version": "0.1.0-dev.1",
-  "note": "Nenhuma tool deste contrato envia mensagem. A unica capacidade de saida e whatsapp.compose (copiar + inserir).",
+  "title": "anota.aqui MCP — caixa de saída e WhatsApp",
+  "version": "0.1.0-dev.3",
+  "note": "exposedToAgent=false marca ferramentas de operador: nunca são registradas no MCP. Nenhuma tool envia mensagem.",
   "tools": [
     {
-      "name": "outbox.enqueue",
-      "description": "Cria um item na caixa de saida de um tema. O agente pode enfileirar; nao pode compor nem enviar.",
+      "name": "customers.ensure",
+      "description": "Cria ou atualiza um cliente pelo telefone. Devolve o customer_id usado pela caixa de saída.",
       "sideEffects": "write",
+      "exposedToAgent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["phone_e164"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 120 },
+          "phone_e164": { "type": "string", "minLength": 10, "maxLength": 20 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["customer_id", "phone_e164"],
+        "properties": {
+          "customer_id": { "type": "string" },
+          "phone_e164": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "outbox.enqueue",
+      "description": "Cria um item na caixa de saída de um tema. O agente enfileira; não compõe nem envia.",
+      "sideEffects": "write",
+      "exposedToAgent": true,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -16,7 +40,6 @@
           "theme": { "type": "string", "enum": ["pedido", "pagamento", "producao", "entrega", "suporte", "posvenda"] },
           "customer_id": { "type": "string" },
           "order_id": { "type": "string" },
-          "template_id": { "type": "string" },
           "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
           "priority": { "type": "integer", "minimum": 0, "maximum": 100 },
           "run_id": { "type": "string" }
@@ -33,8 +56,9 @@
     },
     {
       "name": "outbox.list",
-      "description": "Lista itens da caixa, opcionalmente por tema e status. 'nao respondida' = queued + blocked.",
+      "description": "Lista itens da caixa. Sem status, devolve as não respondidas (queued + blocked).",
       "sideEffects": "read",
+      "exposedToAgent": true,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -74,8 +98,9 @@
     },
     {
       "name": "outbox.edit",
-      "description": "Edita o corpo de um item ainda nao despachado (queued).",
+      "description": "Edita o corpo de um item ainda não despachado.",
       "sideEffects": "write",
+      "exposedToAgent": true,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -88,8 +113,9 @@
     },
     {
       "name": "outbox.cancel",
-      "description": "Descarta um item. Nao afeta mensagens ja inseridas.",
+      "description": "Descarta um item. Não afeta mensagens já inseridas.",
       "sideEffects": "write",
+      "exposedToAgent": true,
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -101,71 +127,10 @@
       }
     },
     {
-      "name": "whatsapp.compose",
-      "description": "Copia o corpo para o clipboard e insere no campo da conversa do cliente. NUNCA envia. Exige gesto humano na interface.",
-      "sideEffects": "ui",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["item_id"],
-        "properties": {
-          "item_id": { "type": "string" }
-        }
-      },
-      "outputSchema": {
-        "type": "object",
-        "required": ["state"],
-        "properties": {
-          "state": { "type": "string", "enum": ["inserted", "blocked"] },
-          "copied": { "type": "boolean" },
-          "inserted": { "type": "boolean" },
-          "reason": {
-            "type": "string",
-            "enum": ["tab_missing", "not_logged_in", "chat_not_found", "wrong_chat", "composer_not_empty", "insert_failed", "timeout", "theme_locked", "already_inserted"]
-          }
-        }
-      }
-    },
-    {
-      "name": "whatsapp.mark_sent",
-      "description": "Marca um item inserido como enviado. Fonte da verdade e a acao humana; 'observed' e conveniencia.",
-      "sideEffects": "write",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["item_id", "evidence"],
-        "properties": {
-          "item_id": { "type": "string" },
-          "evidence": { "type": "string", "enum": ["manual", "observed"] }
-        }
-      }
-    },
-    {
-      "name": "whatsapp.observe_sent",
-      "description": "Leitura best-effort: detecta bolha de saida nova apos inserted_at. Read-only, nunca interage.",
-      "sideEffects": "read",
-      "inputSchema": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["item_id"],
-        "properties": {
-          "item_id": { "type": "string" }
-        }
-      },
-      "outputSchema": {
-        "type": "object",
-        "required": ["detected"],
-        "properties": {
-          "detected": { "type": "boolean" },
-          "outbound_count": { "type": "integer" },
-          "last_outbound_at": { "type": ["integer", "null"] }
-        }
-      }
-    },
-    {
       "name": "themes.list",
-      "description": "Lista temas com contagem de nao respondidas e SLA.",
+      "description": "Lista temas com contagem de não respondidas e SLA.",
       "sideEffects": "read",
+      "exposedToAgent": true,
       "inputSchema": { "type": "object", "additionalProperties": false, "properties": {} },
       "outputSchema": {
         "type": "object",
@@ -185,6 +150,67 @@
               }
             }
           }
+        }
+      }
+    },
+    {
+      "name": "whatsapp.compose",
+      "description": "OPERADOR. Copia e insere no campo da conversa. Nunca envia. Requer gesto humano na extensão.",
+      "sideEffects": "ui",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id"],
+        "properties": { "item_id": { "type": "string" } }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": { "type": "string", "enum": ["inserted", "blocked"] },
+          "copied": { "type": "boolean" },
+          "inserted": { "type": "boolean" },
+          "reason": {
+            "type": "string",
+            "enum": ["tab_missing", "not_logged_in", "chat_not_found", "wrong_chat", "composer_not_empty", "insert_failed", "timeout", "theme_locked", "already_inserted"]
+          }
+        }
+      }
+    },
+    {
+      "name": "whatsapp.mark_sent",
+      "description": "OPERADOR. Marca um item inserido como enviado. Fonte da verdade é o humano.",
+      "sideEffects": "write",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "evidence"],
+        "properties": {
+          "item_id": { "type": "string" },
+          "evidence": { "type": "string", "enum": ["manual", "observed"] }
+        }
+      }
+    },
+    {
+      "name": "whatsapp.observe_sent",
+      "description": "OPERADOR. Leitura best-effort de bolha de saída nova. Read-only.",
+      "sideEffects": "read",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id"],
+        "properties": { "item_id": { "type": "string" } }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["detected"],
+        "properties": {
+          "detected": { "type": "boolean" },
+          "outbound_count": { "type": "integer" },
+          "last_outbound_at": { "type": ["integer", "null"] }
         }
       }
     }

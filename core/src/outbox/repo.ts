@@ -295,6 +295,52 @@ export function requeue(db: Database, itemId: string, options: UpdateOptions): O
   return update(db, itemId, "queued", { blocked_reason: null }, options);
 }
 
+/** Edita o corpo de um item ainda não despachado, registrando o evento. */
+export function editBody(
+  db: Database,
+  itemId: string,
+  body: string,
+  options: UpdateOptions,
+): OutboxItemRow {
+  const text = String(body ?? "").trim();
+  if (text.length === 0 || text.length > 4000) throw new OutboxError("invalid_body");
+
+  const run = db.transaction(() => {
+    const item = getItem(db, itemId);
+    if (!item) throw new OutboxError("item_not_found");
+    if (item.status !== "queued" && item.status !== "blocked") {
+      throw new OutboxError("invalid_state", `não é possível editar em ${item.status}`);
+    }
+
+    const now = Date.now();
+    const result = db
+      .query("UPDATE outbox_items SET body = ?, updated_at = ? WHERE id = ? AND status = ?")
+      .run(text, now, itemId, item.status);
+    if (result.changes !== 1) throw new OutboxError("conflict");
+
+    db.query(
+      `INSERT INTO outbox_events (id, item_id, from_status, to_status, actor, actor_ref, run_id, ts, meta_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      uuidv7(now),
+      itemId,
+      item.status,
+      item.status,
+      options.actor,
+      options.actorRef ?? null,
+      options.runId ?? null,
+      now,
+      JSON.stringify({ edited: true }),
+    );
+  });
+
+  run();
+
+  const updated = getItem(db, itemId);
+  if (!updated) throw new OutboxError("item_not_found");
+  return updated;
+}
+
 export function cancelItem(
   db: Database,
   itemId: string,

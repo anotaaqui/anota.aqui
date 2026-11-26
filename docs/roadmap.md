@@ -19,9 +19,12 @@
 - [x] Migrações aplicadas + repositório de pedidos e caixa de saída
 - [x] FSM do pedido com guardas e eventos
 - [x] Preço em centavos + totais no core
-- [ ] Servidor MCP (`outbox`, `orders`, `menu`, `print`)
+- [x] Servidor MCP da caixa de saída (clientes, temas, outbox)
+- [ ] Tools MCP de pedidos, cardápio e impressão
 - [ ] Importação assistida de cardápio
-- [x] Testes de domínio (30 verdes)
+- [x] Testes de domínio (48 verdes)
+- [x] Host de native messaging (framing e comandos de operador)
+- [x] Binários `anota-core` + `anota-native` com hash
 
 ## F2 — Console + KDS
 

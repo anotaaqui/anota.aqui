@@ -5,6 +5,18 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.1.0-dev.3] - 2026-11-26
+
+### Adicionado
+- **Servidor MCP** sobre stdio (JSON-RPC por linha): `initialize`, `tools/list`, `tools/call`, `ping`.
+- Contratos com `exposedToAgent`: o MCP registra só 6 tools de agente; `whatsapp.*` nunca chega ao modelo.
+- `customers.ensure` e `outbox.edit` no contrato e no core.
+- **Native messaging host** com framing `uint32 LE + JSON`, comandos `hello`, `outbox.list`, `themes.list`, `compose.start/finish`, `mark_sent`.
+- `core/src/whatsapp/service.ts`: guardas de composição no core (estado, tema, telefone) e transições humanas.
+- Binários `anota-core.exe` (CLI + `mcp`) e `anota-native.exe`, ambos com SHA256 em `dist/SHA256SUMS`.
+- Instalador do host (`core/scripts/install-native-host.ps1`) e smoke tests dos dois executáveis.
+- 48 testes verdes (8 arquivos), incluindo transporte real stdio de MCP e native messaging.
+
 ## [0.1.0-dev.2] - 2026-11-26
 
 ### Adicionado

@@ -7,8 +7,12 @@
     "test": "bun test",
     "migrate": "bun run src/cli/migrate.ts",
     "anota": "bun run src/cli/anota.ts",
+    "mcp": "bun run src/mcp/server.ts",
+    "native": "bun run src/cli/native-main.ts",
     "embed:migrations": "bun run scripts/embed-migrations.ts",
+    "embed:contracts": "bun run scripts/embed-contracts.ts",
     "check:migrations": "bun run scripts/check-migrations.ts",
+    "check:contracts": "bun run scripts/check-contracts.ts",
     "build:exe": "bun run scripts/build-exe.ts"
   },
   "devDependencies": {

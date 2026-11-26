@@ -4,8 +4,10 @@
  * (bun build --compile), por isso não importa nada que dependa de cwd.
  */
 import { migrate, openDb, type Migration } from "../db";
+import { runMcpServer } from "../mcp/server";
 import { BUNDLED_MIGRATIONS } from "../migrations.bundled";
 import { listUnanswered } from "../outbox/repo";
+import { openReady } from "../runtime";
 import { PRODUCT_NAME, PRODUCT_VERSION } from "../version";
 
 const MIGRATIONS: Migration[] = BUNDLED_MIGRATIONS;
@@ -14,6 +16,7 @@ const USAGE = `anota.aqui core ${PRODUCT_VERSION}
 
 uso:
   anota version
+  anota mcp
   anota migrate [db]
   anota themes  [db]
   anota outbox  [db] [tema]
@@ -45,6 +48,11 @@ switch (command) {
     const version = db.query("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number | null };
     print({ db: path, applied, schema_version: version.v });
     db.close();
+    break;
+  }
+
+  case "mcp": {
+    runMcpServer(openReady());
     break;
   }
 

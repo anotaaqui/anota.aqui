@@ -136,6 +136,12 @@ def check_contracts() -> None:
             }:
                 fail(f"{path.name}:{name}: tool de WhatsApp não prevista no invariante")
 
+            exposed = tool.get("exposedToAgent")
+            if not isinstance(exposed, bool):
+                fail(f"{path.name}:{name}: exposedToAgent ausente ou não booleano")
+            elif exposed and name.startswith("whatsapp."):
+                fail(f"{path.name}:{name}: ferramenta de operador exposta ao agente")
+
             if jsonschema:
                 try:
                     jsonschema.Draft202012Validator.check_schema(schema)
