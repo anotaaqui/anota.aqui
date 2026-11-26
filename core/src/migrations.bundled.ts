@@ -26,5 +26,10 @@ export const BUNDLED_MIGRATIONS: Migration[] = [
     "version": 5,
     "file": "005_alerts.sql",
     "sql": "-- 005_alerts.sql — central de notificações em tempo real\n\nBEGIN;\n\nCREATE TABLE notifications (\n  id           TEXT PRIMARY KEY,\n  kind         TEXT NOT NULL CHECK (kind IN ('mp_pix', 'system')),\n  ref          TEXT,\n  title        TEXT NOT NULL,\n  body         TEXT NOT NULL,\n  payload_json TEXT,\n  created_at   INTEGER NOT NULL,\n  read_at      INTEGER\n) STRICT;\n\nCREATE UNIQUE INDEX uq_notifications_ref\n  ON notifications(kind, ref)\n  WHERE ref IS NOT NULL;\n\nCREATE INDEX idx_notifications_created ON notifications(created_at);\n\nINSERT INTO schema_migrations (version, applied_at)\nVALUES (5, CAST(strftime('%s', 'now') AS INTEGER) * 1000);\n\nCOMMIT;\n"
+  },
+  {
+    "version": 6,
+    "file": "006_pix_modal.sql",
+    "sql": "-- 006_pix_modal.sql — aviso bloqueante ao receber Pix\n\nBEGIN;\n\nALTER TABLE payment_settings\n  ADD COLUMN pix_modal INTEGER NOT NULL DEFAULT 1\n  CHECK (pix_modal IN (0, 1));\n\nINSERT INTO schema_migrations (version, applied_at)\nVALUES (6, CAST(strftime('%s', 'now') AS INTEGER) * 1000);\n\nCOMMIT;\n"
   }
 ];

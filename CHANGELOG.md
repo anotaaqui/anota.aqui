@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.3] - 2026-11-26
+
+### Adicionado
+- **Modal “Pix recebido”** a cada Pix detectado, com valor, descrição, vínculo e atalho para o painel do Mercado Pago.
+- Configuração **“Mostrar modal ao receber Pix”** em Ajustes, padrão **ligado**, persistida no banco e aplicada a qualquer Pix da conta.
+- Primeiro sync após configurar o token agora notifica Pix recentes (janela de 15 min), sem despejar todo o histórico.
+- 57 testes Python verdes.
+
 ## [0.2.0-dev.2] - 2026-11-26
 
 ### Adicionado

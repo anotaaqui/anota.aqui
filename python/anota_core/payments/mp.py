@@ -84,18 +84,34 @@ def _upsert(conn: sqlite3.Connection, tx: TransactionResult) -> None:
     )
 
 
-def sync(conn: sqlite3.Connection, *, days: int = 30, client: MercadoPagoClient | None = None) -> dict[str, Any]:
+def sync(
+    conn: sqlite3.Connection,
+    *,
+    days: int = 30,
+    client: MercadoPagoClient | None = None,
+    notify_since: int | None = None,
+) -> dict[str, Any]:
     days = max(1, min(days, MAX_DAYS))
     token = get_mercadopago_token(conn)
     sdk = client or MercadoPagoClient(token)
 
     state = conn.execute("SELECT last_sync_at FROM mp_sync_state WHERE id = 1").fetchone()
     last_sync = state["last_sync_at"] if state else None
-    first_import = last_sync is None
     now = _now()
     begin = now - days * 86_400_000
-    # só notifica o que é realmente novo e recente; a importação inicial não dispara alerta
-    cutoff = max((last_sync or 0) - 600_000, now - 6 * 3_600_000)
+
+    if last_sync is None:
+        # primeira sincronização: só notifica o que é novo desde o start/últimos 15 min
+        if notify_since is None:
+            cutoff = 0
+            suppress = True
+        else:
+            cutoff = max(notify_since, now - 15 * 60_000)
+            suppress = False
+    else:
+        cutoff = max(last_sync - 600_000, now - 6 * 3_600_000)
+        suppress = False
+
     offset = 0
     total = 0
     synced = 0
@@ -116,7 +132,7 @@ def sync(conn: sqlite3.Connection, *, days: int = 30, client: MercadoPagoClient 
                     previous is None or previous["status"] != "approved"
                 )
                 if (
-                    not first_import
+                    not suppress
                     and became_approved
                     and item.date_created_ms is not None
                     and item.date_created_ms >= cutoff

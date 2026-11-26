@@ -158,6 +158,7 @@ const state = {
   notifKnown: new Set(),
   notifOpen: false,
   notifInit: false,
+  pixModalShown: new Set(),
 };
 
 function viewFromHash() {
@@ -630,6 +631,18 @@ function settings(data) {
     </div>
   </div>
 
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h3>Notificações</h3><span class="hint">Pix recebido</span></div>
+    <div class="card-body">
+      <label class="switch">
+        <input type="checkbox" id="pix-modal" ${data.payments.policy.pix_modal ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Mostrar modal ao receber Pix</span>
+      </label>
+      <div class="help">Padrão ligado. Vale para qualquer Pix da conta, com ou sem pedido vinculado.</div>
+    </div>
+  </div>
+
   <div class="grid two-even" style="margin-top:16px">
     <div class="card">
       <div class="card-head"><h3>Operação</h3></div>
@@ -761,15 +774,38 @@ function closeDrawer() {
 let modalHandler = null;
 
 function openModal({ title, body, confirmLabel = "Confirmar", cancelLabel = "Cancelar", danger = false, onConfirm }) {
+  const cancelButton = cancelLabel === null
+    ? ""
+    : `<button class="btn ghost" data-action="modal-cancel">${esc(cancelLabel)}</button>`;
   $("#modal").innerHTML = `
     <div class="modal-head"><h3>${esc(title)}</h3></div>
     <div class="modal-body">${body}</div>
     <div class="modal-foot">
-      <button class="btn ghost" data-action="modal-cancel">${esc(cancelLabel)}</button>
+      ${cancelButton}
       <button class="btn ${danger ? "danger" : "primary"}" data-action="modal-confirm">${esc(confirmLabel)}</button>
     </div>`;
   $("#modal-overlay").hidden = false;
   modalHandler = onConfirm;
+}
+
+function openPixModal(notification) {
+  const payload = notification.payload || {};
+  const amount = payload.amount_cents != null ? money(payload.amount_cents) : "";
+  const detail = String(notification.body || "").split(" · ").slice(1).join(" · ");
+  openModal({
+    title: "Pix recebido",
+    body: `<div class="pix-receipt">
+      <div class="pix-amount">${esc(amount || notification.title)}</div>
+      <div class="pix-detail">${esc(detail || notification.body || "")}</div>
+      <div class="pix-meta">${relative(notification.created_at)}${payload.order_number ? ` · pedido #${payload.order_number}` : " · sem vínculo"}</div>
+      <div class="row" style="margin-top:16px;justify-content:center">
+        <button class="btn sm" data-action="pix-modal-mp">Ver no painel do Mercado Pago</button>
+      </div>
+    </div>`,
+    confirmLabel: "Fechar",
+    cancelLabel: null,
+    onConfirm: async () => {},
+  });
 }
 
 function closeModal() {
@@ -876,6 +912,14 @@ async function loadNotifications() {
           new Notification(item.title, { body: item.body });
         }
       });
+
+      const pixFresh = fresh.filter((item) => item.kind === "mp_pix");
+      const modalEnabled = Boolean(state.data?.payments?.policy?.pix_modal);
+      if (pixFresh.length && modalEnabled && $("#modal-overlay").hidden) {
+        const target = pixFresh.find((item) => !state.pixModalShown.has(item.id));
+        pixFresh.forEach((item) => state.pixModalShown.add(item.id));
+        if (target) openPixModal(target);
+      }
     }
     state.notifInit = true;
     if (state.notifOpen) renderNotifications();
@@ -1158,6 +1202,11 @@ document.addEventListener("click", async (event) => {
       await confirmModal();
       break;
 
+    case "pix-modal-mp":
+      closeModal();
+      location.hash = "#/mp";
+      break;
+
     default:
       break;
   }
@@ -1178,17 +1227,29 @@ document.addEventListener("keydown", (event) => {
 });
 
 document.addEventListener("change", async (event) => {
-  if (event.target.id !== "allow-decl") return;
-  try {
-    await api("/api/payment/policy", {
-      mode: state.data.payments.policy.mode,
-      allow_admin_declaration: event.target.checked,
-      admin_ids: state.data.payments.policy.admin_ids,
-    });
-    toast("Política atualizada", "ok");
-    await load();
-  } catch (error) {
-    toast(error.message || "Falha", "bad");
+  const id = event.target.id;
+  if (id === "allow-decl") {
+    try {
+      await api("/api/payment/policy", {
+        mode: state.data.payments.policy.mode,
+        allow_admin_declaration: event.target.checked,
+        admin_ids: state.data.payments.policy.admin_ids,
+      });
+      toast("Política atualizada", "ok");
+      await load();
+    } catch (error) {
+      toast(error.message || "Falha", "bad");
+    }
+    return;
+  }
+  if (id === "pix-modal") {
+    try {
+      await api("/api/payment/pix-modal", { enabled: event.target.checked });
+      toast(event.target.checked ? "Modal de Pix ativado" : "Modal de Pix desativado", "ok");
+      await load();
+    } catch (error) {
+      toast(error.message || "Falha", "bad");
+    }
   }
 });
 
@@ -1219,8 +1280,7 @@ document.documentElement.dataset.theme = (() => {
   if (THEMES.some((theme) => theme.id === stored)) return stored;
   return stored === "light" ? "papel" : "grafite";
 })();
-loadNotifications();
+load(true).then(() => loadNotifications());
 setInterval(() => {
   if (!document.hidden) loadNotifications();
 }, 4_000);
-load(true);

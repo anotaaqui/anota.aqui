@@ -23,6 +23,7 @@ class PaymentPolicy:
     mp_configured: bool
     mp_hint: str | None
     mp_sandbox: bool
+    pix_modal: bool
 
 
 def _now() -> int:
@@ -41,6 +42,7 @@ def get_policy(conn: sqlite3.Connection) -> PaymentPolicy:
         mp_configured=bool(row["mp_access_token_ciphertext"]),
         mp_hint=row["mp_token_hint"],
         mp_sandbox=bool(row["mp_sandbox"]),
+        pix_modal=bool(row["pix_modal"]),
     )
 
 
@@ -103,6 +105,14 @@ def get_mercadopago_token(conn: sqlite3.Connection) -> str:
     return unprotect(row["mp_access_token_ciphertext"])
 
 
+def set_pix_modal(conn: sqlite3.Connection, enabled: bool) -> PaymentPolicy:
+    conn.execute(
+        "UPDATE payment_settings SET pix_modal = ?, updated_at = ? WHERE id = 1",
+        (1 if enabled else 0, _now()),
+    )
+    return get_policy(conn)
+
+
 def is_admin(conn: sqlite3.Connection, declared_by: str) -> bool:
     policy = get_policy(conn)
     return declared_by.strip() in policy.admin_ids
@@ -117,4 +127,5 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
         "mp_configured": policy.mp_configured,
         "mp_hint": policy.mp_hint,
         "mp_sandbox": policy.mp_sandbox,
+        "pix_modal": policy.pix_modal,
     }

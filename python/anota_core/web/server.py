@@ -35,6 +35,7 @@ from ..payments.settings import (
     configure_mercadopago,
     get_policy,
     get_mercadopago_token,
+    set_pix_modal,
     set_policy,
     snapshot,
 )
@@ -42,6 +43,7 @@ from ..version import PRODUCT_NAME, PRODUCT_VERSION
 
 HERE = Path(__file__).resolve().parent
 DB_PATH: Path = resolve_db_path()
+SERVER_STARTED_AT = int(time.time() * 1000)
 
 STATUS_LABELS = {
     "draft": "Rascunho",
@@ -565,6 +567,11 @@ def _set_mp(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "configured": policy.mp_configured, "hint": policy.mp_hint}
 
 
+def _set_pix_modal(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
+    policy = set_pix_modal(conn, bool(body.get("enabled")))
+    return {"ok": True, "pix_modal": policy.pix_modal}
+
+
 def simulate_pix(conn: sqlite3.Connection) -> dict[str, Any]:
     now = _now()
     amount = 2590
@@ -598,7 +605,7 @@ def _mp_poll_loop() -> None:
             conn = _conn()
             policy = get_policy(conn)
             if policy.mp_configured:
-                mp_panel.sync(conn, days=1)
+                mp_panel.sync(conn, days=1, notify_since=SERVER_STARTED_AT)
         except Exception:
             pass
         finally:
@@ -799,8 +806,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/payment/mp":
                 self._json(200, _set_mp(conn, body))
                 return
+            if path == "/api/payment/pix-modal":
+                self._json(200, _set_pix_modal(conn, body))
+                return
             if path == "/api/mp/sync":
-                result = mp_panel.sync(conn, days=int(body.get("days") or 30))
+                result = mp_panel.sync(
+                    conn,
+                    days=int(body.get("days") or 30),
+                    notify_since=SERVER_STARTED_AT,
+                )
                 self._json(200, {"ok": True, "sync": result, "mp": mp_panel.stats(conn)})
                 return
             if path == "/api/mp/demo":

@@ -11,7 +11,9 @@ from anota_core.payments.settings import (
     configure_mercadopago,
     get_mercadopago_token,
     get_policy,
+    set_pix_modal,
     set_policy,
+    snapshot,
 )
 
 
@@ -119,6 +121,19 @@ def test_token_cifrado_e_hint() -> None:
     assert policy.mp_configured is True
     assert policy.mp_hint == "cdef"
     assert get_mercadopago_token(conn) == "APP_USR-1234567890-abcdef"
+    conn.close()
+
+
+def test_modal_de_pix_padrao_e_configuravel() -> None:
+    conn, _ = setup_order()
+    assert get_policy(conn).pix_modal is True
+
+    policy = set_pix_modal(conn, False)
+    assert policy.pix_modal is False
+    assert snapshot(conn)["pix_modal"] is False
+
+    set_pix_modal(conn, True)
+    assert snapshot(conn)["pix_modal"] is True
     conn.close()
 
 

@@ -73,6 +73,19 @@ def test_importacao_inicial_nao_notifica() -> None:
     conn.close()
 
 
+def test_primeiro_sync_apos_configurar_notifica_pix_novo() -> None:
+    conn = setup()
+    fake = FakeLive()
+    fake.status = "approved"
+    client = MercadoPagoClient("TEST", transport=fake)
+    now = int(datetime.now().timestamp() * 1000)
+
+    result = mp.sync(conn, days=1, client=client, notify_since=now - 60_000)
+    assert result["notified"] == 1
+    assert alerts.unread_count(conn) == 1
+    conn.close()
+
+
 def test_pix_aprovado_notifica_uma_vez() -> None:
     conn = setup()
     fake = FakeLive()
