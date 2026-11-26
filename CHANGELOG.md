@@ -5,6 +5,22 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.48] - 2026-11-26
+
+### Adicionado
+- Sugestões criativas e adaptações: prato sem proteína, troca por acompanhamentos, opção para criança, vegetariano e restrições.
+- A LLM pode montar combinações com itens reais do cardápio e avisa que a cozinha confirma a adaptação.
+- Alergia e intolerância recebem aviso para a cozinha confirmar os ingredientes, sem promessa de ausência de traços.
+- Mensagens fora das regras também passam pela LLM quando o modo é inteligente.
+- Mensagens ignoradas podem ser reprocessadas, em vez de ficarem sem resposta para sempre.
+
+### Corrigido
+- “O que você me sugere para criança que não come carne” deixa de cair como assunto desconhecido.
+- Perguntas com “o que”, “sugere”, “opções”, “sem carne” e “criança” são reconhecidas.
+
+### Verificação
+- 189 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.47] - 2026-11-26
 
 ### Adicionado

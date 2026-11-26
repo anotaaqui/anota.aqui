@@ -128,6 +128,95 @@ def test_nao_responde_marketing_ou_automacao(monkeypatch) -> None:
     conn.close()
 
 
+def test_sugestao_para_crianca_e_consulta() -> None:
+    message = "O que você me sugere para criança que não come carne"
+    assert auto_reply.classify(message)["kind"] == "question"
+    assert auto_reply.classify(message)["should_reply"] is True
+    assert auto_reply._is_consultation("pode tirar a proteína do prato?")
+    assert auto_reply.classify("pode tirar a proteína do prato?")["kind"] in (
+        "order",
+        "question",
+    )
+    assert auto_reply.classify("quais as opções sem carne")["kind"] == "question"
+
+
+def test_sugestao_sem_carne_usa_cardapio() -> None:
+    conn, customer = setup()
+    body = auto_reply.heuristic_reply(
+        conn,
+        customer,
+        "o que sugere para criança que não come carne?",
+        "question",
+    )
+    assert "sem a proteína" in body
+    assert "cozinha confirma" in body
+    assert body.endswith("uma dessas opções?")
+    conn.close()
+
+
+def test_processa_sugestao_para_crianca(monkeypatch) -> None:
+    conn, _ = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    sent = []
+    monkeypatch.setattr(
+        composer,
+        "auto_reply_job",
+        lambda body, **kwargs: sent.append(body) or {"sent": True},
+    )
+    result = auto_reply._process(
+        conn,
+        "thr_auto",
+        "msg_sugestao",
+        "O que você me sugere para criança que não come carne",
+    )
+    assert result is not None
+    assert result["kind"] == "question"
+    assert "sem a proteína" in sent[0]
+    conn.close()
+
+
+def test_reprocessa_mensagem_ignorada(monkeypatch) -> None:
+    conn, _ = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    sent = []
+    monkeypatch.setattr(
+        composer,
+        "auto_reply_job",
+        lambda body, **kwargs: sent.append(body) or {"sent": True},
+    )
+    assert auto_reply._process(conn, "thr_auto", "msg_retry", "xyz") is None
+    result = auto_reply._process(conn, "thr_auto", "msg_retry", "bom dia")
+    assert result is not None
+    assert sent and sent[0].startswith("Olá, Joao!")
+    log = conn.execute(
+        "SELECT status FROM auto_reply_log WHERE message_id = 'msg_retry'"
+    ).fetchone()
+    assert log["status"] == "sent"
+    conn.close()
+
+
+def test_modo_llm_responde_mensagem_fora_das_regras(monkeypatch) -> None:
+    conn, _ = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    sent = []
+    monkeypatch.setattr(
+        composer,
+        "auto_reply_job",
+        lambda body, **kwargs: sent.append(body) or {"sent": True},
+    )
+    monkeypatch.setattr(
+        auto_reply,
+        "_llm_reply",
+        lambda *args, **kwargs: "Consigo adaptar sim, sem problema.",
+    )
+    result = auto_reply._process(conn, "thr_auto", "msg_livre", "sera que rola")
+    assert result is not None
+    assert result["body"] == "Consigo adaptar sim, sem problema."
+    assert sent == ["Consigo adaptar sim, sem problema."]
+    conn.close()
+
+
 def test_processa_uma_vez_e_respeita_fornecedor(monkeypatch) -> None:
     conn, customer = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")

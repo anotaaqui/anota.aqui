@@ -78,7 +78,38 @@ COMPLAINT_WORDS = (
     "veio",
 )
 THANKS_WORDS = ("obrigad", "valeu", "agradec")
-QUESTION_WORDS = ("como", "qual", "quando", "onde", "quanto", "tem ")
+QUESTION_WORDS = (
+    "como",
+    "qual",
+    "quando",
+    "onde",
+    "quanto",
+    "tem ",
+    "o que",
+    "voces tem",
+    "voce tem",
+)
+CONSULT_WORDS = (
+    "suger",
+    "sugest",
+    "indica",
+    "recomenda",
+    "sem carne",
+    "sem proteina",
+    "vegetarian",
+    "vegan",
+    "crianca",
+    "alerg",
+    "intoler",
+    "adaptar",
+    "remover a proteina",
+    "tirar a proteina",
+    "tirar a carne",
+    "sem gluten",
+    "opcoes",
+    "opcao",
+    "alternativa",
+)
 CANCEL_WORDS = (
     "cancela",
     "cancelar",
@@ -139,6 +170,11 @@ def _is_spam(text: str) -> bool:
     return any(word in value for word in SPAM_WORDS)
 
 
+def _is_consultation(text: str) -> bool:
+    value = _normalize(text)
+    return any(word in value for word in CONSULT_WORDS)
+
+
 def classify(text: str) -> dict[str, Any]:
     value = _normalize(text)
     if not value:
@@ -147,7 +183,11 @@ def classify(text: str) -> dict[str, Any]:
     has_payment = any(word in value for word in PAYMENT_WORDS)
     has_complaint = any(word in value for word in COMPLAINT_WORDS)
     has_thanks = any(word in value for word in THANKS_WORDS)
-    has_question = "?" in value or any(word in value for word in QUESTION_WORDS)
+    has_question = (
+        "?" in value
+        or any(word in value for word in QUESTION_WORDS)
+        or _is_consultation(value)
+    )
     has_cancel = any(word in value for word in CANCEL_WORDS)
 
     if has_cancel:
@@ -214,6 +254,45 @@ def _menu_text(conn: sqlite3.Connection) -> str:
     return "\n".join(lines)
 
 
+MEAT_WORDS = (
+    "frango",
+    "carne",
+    "file",
+    "peixe",
+    "figado",
+    "bacon",
+    "linguica",
+    "presunto",
+    "costela",
+    "porco",
+    "camarao",
+)
+
+
+def _suggestion_text(conn: sqlite3.Connection) -> str:
+    menu = menu_context(conn)
+    picks: list[str] = []
+    for category in menu:
+        if "bebida" in str(category.get("category") or "").lower():
+            continue
+        for item in category.get("items", []):
+            name = str(item.get("name") or "")
+            if any(word in _normalize(name) for word in MEAT_WORDS):
+                continue
+            picks.append(f"• {name} — {cents_to_brl(item['price_cents'])}")
+            if len(picks) >= 4:
+                break
+        if len(picks) >= 4:
+            break
+    lines = ["Posso montar uma opção leve com o que temos no cardápio:"]
+    lines.extend(picks)
+    lines.append(
+        "Também dá para servir um prato sem a proteína, mantendo os acompanhamentos."
+    )
+    lines.append("A cozinha confirma a adaptação. Quer que eu monte uma dessas opções?")
+    return "\n".join(lines)
+
+
 def _payment_text(conn: sqlite3.Connection, customer_id: str) -> str:
     order = _open_order(conn, customer_id)
     payment = payment_snapshot(conn)
@@ -275,6 +354,8 @@ def heuristic_reply(
             f"Como prefere pagar: Pix ou ao entregador?{address_note}"
         )
     if kind in ("order", "question"):
+        if _is_consultation(text):
+            return _suggestion_text(conn)
         return _menu_text(conn)
     return "Recebi sua mensagem. Me diga como posso ajudar com o pedido."
 
@@ -314,7 +395,7 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
 
 def _ensure_order_question(body: str, kind: str) -> str:
     text = (body or "").strip()
-    if not text or kind not in ("order", "question", "greeting"):
+    if not text or kind != "order":
         return text
     lowered = text.lower()
     if "pedir" in lowered or "pedido" in lowered:
@@ -461,6 +542,13 @@ def generate(
         return None, "other"
     kind = classify(text)["kind"]
     if kind == "other":
+        if mode == "llm":
+            try:
+                body = _llm_reply(conn, thread_id, customer, reopening=reopening)
+            except Exception:  # noqa: BLE001
+                body = None
+            if body:
+                return body, "question"
         return None, kind
     if kind == "cancellation":
         return heuristic_reply(conn, customer, text, kind), kind
@@ -507,7 +595,18 @@ def _process(
             (message_id, thread_id, selected, _now()),
         )
     except sqlite3.IntegrityError:
-        return None
+        row = conn.execute(
+            "SELECT status FROM auto_reply_log WHERE message_id = ?", (message_id,)
+        ).fetchone()
+        if row is None or row["status"] not in ("skipped", "error"):
+            return None
+        conn.execute(
+            """UPDATE auto_reply_log
+               SET mode = ?, kind = NULL, body = NULL, status = 'queued',
+                   error = NULL, created_at = ?, sent_at = NULL
+               WHERE message_id = ?""",
+            (selected, _now(), message_id),
+        )
 
     reply = None
     if flow_state == "retention" and kind != "cancellation":
