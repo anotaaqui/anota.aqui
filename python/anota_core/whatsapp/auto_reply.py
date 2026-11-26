@@ -284,7 +284,7 @@ def _customer(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any] | None
 def _open_order(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any] | None:
     row = conn.execute(
         """SELECT id, number, status, total_cents, payment_method, payment_status,
-                  discount_cents, address_id
+                  discount_cents, address_id, address_pending, fulfillment
            FROM orders
            WHERE customer_id = ? AND status NOT IN ('delivered','picked_up','canceled','refunded')
            ORDER BY created_at DESC LIMIT 1""",
@@ -454,6 +454,8 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
         "total": cents_to_brl(order["total_cents"]),
         "desconto": cents_to_brl(order["discount_cents"]),
         "endereco": address_for_order(conn, order["id"]),
+        "entrega_pendente": bool(order.get("address_pending")),
+        "fulfillment": order.get("fulfillment"),
         "forma_pagamento": order["payment_method"],
         "pagamento": order["payment_status"],
     }

@@ -103,6 +103,21 @@ def test_entregador_espera_endereco_antes_da_cozinha() -> None:
     conn.close()
 
 
+def test_entregador_sozinho_escolhe_pagamento_na_entrega() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    moved = payment_intent.apply(conn, "thr_pay", ["Entregador"])
+    assert moved is not None
+    assert moved["payment"] == "delivery"
+    assert moved["method"] == "cash"
+    assert moved["started"] is False
+    pending = get_order(conn, order["id"])
+    assert pending["status"] == "awaiting_payment"
+    assert pending["address_pending"] == 1
+    assert pending["payment_method"] == "cash"
+    conn.close()
+
+
 def test_fatura_so_confirma_na_entrega() -> None:
     conn = make_test_db()
     order = setup(conn)

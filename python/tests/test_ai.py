@@ -369,6 +369,48 @@ def test_sugestao_com_preco_soma_combinacao(monkeypatch) -> None:
     conn.close()
 
 
+def test_entrega_pendente_nao_diz_que_esta_na_cozinha(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": (
+                "Total: R$ 17,00. O pagamento é na entrega. "
+                "Seu pedido está na fila da cozinha; chega rapidinho. "
+                "*Pix:* 21973653325\nA confirmação é automática; eu te aviso."
+            ),
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "Entregador"}],
+        order={
+            "status": "awaiting_payment",
+            "forma_pagamento": "cash",
+            "entrega_pendente": True,
+            "total": "R$ 17,00",
+        },
+        payment_mode="mercadopago",
+        pix_key="21973653325",
+    )
+    body = result["body"]
+    assert "fila da cozinha" not in body
+    assert "Pix" not in body
+    assert "endere" in body.lower()
+    conn.close()
+
+
 def test_sugestao_envia_restricao_para_llm(monkeypatch) -> None:
     captured = {}
     content = json.dumps(

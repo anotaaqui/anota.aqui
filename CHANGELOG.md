@@ -5,6 +5,17 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.55] - 2026-11-26
+
+### Corrigido
+- “Entregador” sozinho é reconhecido como pagamento na entrega e registra dinheiro no pedido.
+- Pedido de entrega com endereço pendente não diz mais que já está na cozinha.
+- Quando o pagamento é na entrega, a resposta não oferece Pix nem repete a confirmação automática.
+- O pedido só entra na cozinha depois do endereço confirmado.
+
+### Verificação
+- 200 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.54] - 2026-11-26
 
 ### Corrigido

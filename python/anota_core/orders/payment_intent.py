@@ -63,6 +63,15 @@ DELIVERY_PHRASES = (
     "pago quando chegar",
     "pagar quando chegar",
 )
+DELIVERY_CHOICES = (
+    "entregador",
+    "no entregador",
+    "ao entregador",
+    "na entrega",
+    "dinheiro",
+    "cartao",
+    "cartão",
+)
 
 CONFIRM_PHRASES = (
     "pode ser",
@@ -113,6 +122,8 @@ def looks_like_delivery_payment(text: str) -> bool:
     value = _normalize(text)
     if not value:
         return False
+    if value.strip(" .!,") in DELIVERY_CHOICES:
+        return True
     if _has(value, DELIVERY_PHRASES):
         return True
     payment_words = ("pagar", "pagamento", "pago", "dinheiro", "cartao", "cartão")

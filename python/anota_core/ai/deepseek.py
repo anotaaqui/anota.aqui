@@ -236,6 +236,8 @@ Regras de pagamento:
   rua, número, bairro e cidade. Se "entrega_humanizada.pedir_referencia" for
   true, peça também um ponto de referência. Se "perguntar_subida" for true,
   pergunte se é para subir (andar/apto, elevador ou escada).
+- Se "pedido_atual.entrega_pendente" for true, NÃO diga que o pedido está na
+  cozinha; peça o endereço e diga que ele entra na cozinha após a confirmação.
 - O JSON traz "pedido_atual.tempo_estimado_minutos",
   "tempo_decorrido_minutos", "tempo_restante_minutos" e "previsao_entrega".
   Se o cliente perguntar quanto tempo falta, use SOMENTE esses valores.
@@ -282,6 +284,25 @@ def _strip_total(body: str) -> str:
 def _strip_receipt(body: str) -> str:
     parts = re.split(r"(?<=[.!?])\s+|\n+", body)
     kept = [part for part in parts if "comprovante" not in part.lower()]
+    return " ".join(kept).strip()
+
+
+def _strip_pix(body: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", body)
+    kept = [
+        part
+        for part in parts
+        if "pix" not in part.lower()
+        and "confirmação é automática" not in part.lower()
+        and "confirmacao e automatica" not in part.lower()
+    ]
+    return " ".join(kept).strip()
+
+
+def _strip_kitchen_claim(body: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", body)
+    blocked = ("fila da cozinha", "na cozinha", "para a cozinha", "foi para a cozinha")
+    kept = [part for part in parts if not any(token in part.lower() for token in blocked)]
     return " ".join(kept).strip()
 
 
@@ -394,6 +415,10 @@ def suggest_reply(
 
     if order is None:
         body = _strip_total(body)
+    address_pending = bool((order or {}).get("entrega_pendente"))
+    order_method = str((order or {}).get("forma_pagamento") or "")
+    if order_method in ("cash", "card"):
+        body = _strip_pix(body)
     if should_reply and _payment_related(messages, body):
         conversation = " ".join(
             [body] + [str(message.get("body") or "") for message in messages[-5:]]
@@ -403,7 +428,6 @@ def suggest_reply(
             for word in ("entregador", "na entrega", "dinheiro", "cartao", "cartão")
         )
         pix = "pix" in conversation
-        order_method = str((order or {}).get("forma_pagamento") or "")
         if order_method in ("cash", "card"):
             delivery = True
             pix = False
@@ -412,14 +436,25 @@ def suggest_reply(
             pix = True
         if delivery and not pix:
             body = _strip_receipt(body)
+            if address_pending:
+                body = _strip_kitchen_claim(body)
             if "entregador" not in body.lower():
                 body = f"{body}\nO pagamento pode ser feito em dinheiro ou cartão direto ao entregador.".strip()
-            if "fila" not in body.lower() and "preparo" not in body.lower() and "chega" not in body.lower():
+            if (
+                not address_pending
+                and "fila" not in body.lower()
+                and "preparo" not in body.lower()
+                and "chega" not in body.lower()
+            ):
                 body = f"{body}\nSeu pedido está na fila da cozinha; chega rapidinho.".strip()
+            if address_pending and "endere" not in body.lower():
+                body = (
+                    f"{body}\nMe passa o endereço completo para o pedido entrar na cozinha."
+                ).strip()
             if not body:
                 body = (
                     "Pode pagar em dinheiro ou cartão direto ao entregador. "
-                    "Seu pedido está na fila da cozinha; chega rapidinho."
+                    "Me passa o endereço completo para o pedido entrar na cozinha."
                 )
         elif payment_mode == "mercadopago" and pix:
             body = _strip_receipt(body)
