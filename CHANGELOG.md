@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.52] - 2026-11-26
+
+### Corrigido
+- Restrição alimentar e pedido para criança continuam valendo nas mensagens seguintes da conversa, por até 30 minutos.
+- Um “quero sim” depois de “sem carne para criança” já recebe a sugestão sem proteína, sem repetir a restrição.
+
+### Verificação
+- 196 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.51] - 2026-11-26
 
 ### Corrigido

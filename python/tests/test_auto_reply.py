@@ -282,6 +282,33 @@ def test_supervisor_respeita_encerrado_fornecedor_e_desligado() -> None:
     conn.close()
 
 
+def test_restricao_segue_a_conversa(monkeypatch) -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    now = int(time.time() * 1000)
+    _inbound(
+        conn,
+        "msg_restricao",
+        "o que sugere para criança que não come carne",
+        customer["id"],
+        now - 60_000,
+    )
+    _inbound(conn, "msg_quero", "quero sim", customer["id"], now)
+    captured = {}
+
+    def fake_llm(*args, **kwargs):
+        captured.update(kwargs)
+        return "Claro! Monto com arroz, feijão, legumes e purê, sem a proteína."
+
+    monkeypatch.setattr(auto_reply, "_llm_reply", fake_llm)
+    body, kind = auto_reply.generate(conn, "thr_auto", "quero sim", mode="llm")
+    assert kind == "order"
+    assert captured["restriction"] == "sem_carne"
+    assert captured["for_children"] is True
+    assert body and "sem a proteína" in body
+    conn.close()
+
+
 def test_reprocessa_mensagem_ignorada(monkeypatch) -> None:
     conn, _ = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")

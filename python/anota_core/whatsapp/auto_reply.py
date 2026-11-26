@@ -196,6 +196,35 @@ def _mentions_meat(body: str) -> bool:
     return any(word in value for word in MEAT_WORDS)
 
 
+def _conversation_flags(
+    conn: sqlite3.Connection, thread_id: str, text: str
+) -> tuple[str, bool]:
+    """Restrição e criança valem também para as mensagens seguintes da conversa."""
+    value = _normalize(text)
+    restriction = _restriction(text)
+    children = "crianca" in value
+    if restriction and children:
+        return restriction, children
+    rows = conn.execute(
+        """SELECT body, created_at FROM whatsapp_messages
+           WHERE thread_id = ? AND direction = 'in'
+           ORDER BY created_at DESC LIMIT 6""",
+        (thread_id,),
+    ).fetchall()
+    cutoff = _now() - 30 * 60_000
+    for row in rows:
+        if int(row["created_at"] or 0) < cutoff:
+            break
+        body = str(row["body"] or "")
+        if not restriction and _restriction(body):
+            restriction = "sem_carne"
+        if not children and "crianca" in _normalize(body):
+            children = True
+        if restriction and children:
+            break
+    return restriction, children
+
+
 def classify(text: str) -> dict[str, Any]:
     value = _normalize(text)
     if not value:
@@ -566,8 +595,7 @@ def generate(
     if _is_spam(text):
         return None, "other"
     kind = classify(text)["kind"]
-    restriction = _restriction(text)
-    for_children = "crianca" in _normalize(text)
+    restriction, for_children = _conversation_flags(conn, thread_id, text)
     if kind == "other":
         if mode == "llm":
             try:
