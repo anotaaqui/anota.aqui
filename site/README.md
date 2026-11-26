@@ -1,14 +1,14 @@
-# anota.aqui — site
+﻿# anota.aqui â€” site
 
-Site institucional estático do anota.aqui, publicado no GitHub Pages.
+Site institucional estÃ¡tico do anota.aqui, publicado no GitHub Pages.
 
-- `index.html` — página principal
-- `licenca.html` — licença MIT
-- `privacidade.html` — política de privacidade (LGPD)
-- `assets/site.css` — sistema visual completo
+- `index.html` â€” pÃ¡gina principal
+- `licenca.html` â€” licenÃ§a MIT
+- `privacidade.html` â€” polÃ­tica de privacidade (LGPD)
+- `assets/site.css` â€” sistema visual completo
 - `robots.txt`, `sitemap.xml`
 
-Sem build, sem dependências. Abra `index.html` ou publique a pasta como está.
+Sem build, sem dependÃªncias. Abra `index.html` ou publique a pasta como estÃ¡.
 
-URL publicada: https://zionfm.github.io/
-Repositório: https://github.com/zionfm/anota.aqui
+URL publicada: https://anotaaqui.github.io/
+RepositÃ³rio: https://github.com/anotaaqui/anota.aqui

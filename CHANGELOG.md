@@ -5,6 +5,17 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.66] - 2026-11-26
+
+### Alterado
+- Usuário do GitHub passa de `zionfm` para `anotaaqui`.
+- Remote local, READMEs, CODEOWNERS, rodapé do console e landing page atualizados.
+- Repositório em `https://github.com/anotaaqui/anota.aqui`.
+- Site em `https://anotaaqui.github.io/`.
+
+### Verificação
+- 217 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.65] - 2026-11-26
 
 ### Corrigido
