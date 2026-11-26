@@ -816,6 +816,126 @@ def update_loop(db_path: str | None = None) -> None:
         time.sleep(5)
 
 
+SUPERVISOR_STALE_QUEUE_MS = 90_000
+SUPERVISOR_SKIPPED_MS = 15 * 60_000
+SUPERVISOR_ERROR_MS = 60_000
+SUPERVISOR_WINDOW_MS = 24 * 60 * 60_000
+_SUPERVISOR_IN_FLIGHT: set[str] = set()
+_SUPERVISOR_LOCK = threading.Lock()
+
+
+def claim_unanswered(
+    conn: sqlite3.Connection, *, now: int | None = None, limit: int = 3
+) -> list[dict[str, Any]]:
+    """Mensagens do cliente que ficaram sem resposta e podem ser retomadas."""
+    if not auto_settings.enabled(conn):
+        return []
+    now = now or _now()
+    rows = conn.execute(
+        """SELECT m.id, m.thread_id, m.customer_id, m.body,
+                  COALESCE(m.sent_at, m.created_at) AS message_at,
+                  l.status AS log_status, l.created_at AS log_created
+           FROM whatsapp_messages m
+           LEFT JOIN auto_reply_log l ON l.message_id = m.id
+           WHERE m.direction = 'in'
+             AND m.id = (
+               SELECT m2.id FROM whatsapp_messages m2
+               WHERE m2.thread_id = m.thread_id AND m2.direction = 'in'
+               ORDER BY COALESCE(m2.sent_at, m2.created_at) DESC,
+                        m2.created_at DESC, m2.id DESC
+               LIMIT 1
+             )
+             AND COALESCE(m.sent_at, m.created_at) >= ?
+           ORDER BY COALESCE(m.sent_at, m.created_at) DESC
+           LIMIT 8""",
+        (now - SUPERVISOR_WINDOW_MS,),
+    ).fetchall()
+
+    claimed: list[dict[str, Any]] = []
+    for row in rows:
+        text = str(row["body"] or "").strip()
+        if not text or _is_spam(text):
+            continue
+        if contacts.get_kind(conn, row["customer_id"]) in ("supplier", "other"):
+            continue
+        state = flow.state(conn, row["thread_id"])
+        if state == "closed" and classify(text)["kind"] != "greeting":
+            continue
+        status = str(row["log_status"] or "")
+        age = now - int(row["log_created"] or 0)
+        if status == "sent":
+            continue
+        if status == "queued" and age < SUPERVISOR_STALE_QUEUE_MS:
+            continue
+        if status == "skipped" and age < SUPERVISOR_SKIPPED_MS:
+            continue
+        if status == "error" and age < SUPERVISOR_ERROR_MS:
+            continue
+        if status == "queued":
+            conn.execute(
+                """UPDATE auto_reply_log
+                   SET status = 'error', error = 'supervisor: sem resposta'
+                   WHERE message_id = ?""",
+                (row["id"],),
+            )
+        claimed.append(
+            {
+                "id": row["id"],
+                "thread_id": row["thread_id"],
+                "body": text,
+                "log_status": status or "missing",
+            }
+        )
+        if len(claimed) >= limit:
+            break
+    return claimed
+
+
+def _supervise_worker(db_path: str, item: dict[str, Any]) -> None:
+    conn = None
+    try:
+        conn = open_db(db_path)
+        if not auto_settings.enabled(conn):
+            return
+        print(
+            f"[auto] supervisor retomando conversa ({item['log_status']})",
+            flush=True,
+        )
+        _process(conn, item["thread_id"], item["id"], item["body"])
+    except Exception as error:  # noqa: BLE001
+        print(f"[auto] supervisor: {str(error)[:160]}", flush=True)
+    finally:
+        with _SUPERVISOR_LOCK:
+            _SUPERVISOR_IN_FLIGHT.discard(item["id"])
+        if conn is not None:
+            conn.close()
+
+
+def supervise_loop(db_path: str | None = None) -> None:
+    target = str(db_path or resolve_db_path())
+    while True:
+        conn = None
+        try:
+            conn = open_db(target)
+            for item in claim_unanswered(conn):
+                with _SUPERVISOR_LOCK:
+                    if item["id"] in _SUPERVISOR_IN_FLIGHT:
+                        continue
+                    _SUPERVISOR_IN_FLIGHT.add(item["id"])
+                threading.Thread(
+                    target=_supervise_worker,
+                    args=(target, item),
+                    daemon=True,
+                    name="auto-supervisor",
+                ).start()
+        except Exception as error:  # noqa: BLE001
+            print(f"[auto] supervisor: {str(error)[:160]}", flush=True)
+        finally:
+            if conn is not None:
+                conn.close()
+        time.sleep(4)
+
+
 def _worker(db_path: str, thread_id: str, message_id: str, text: str) -> None:
     conn = None
     try:

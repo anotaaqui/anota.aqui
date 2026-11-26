@@ -5,6 +5,18 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.50] - 2026-11-26
+
+### Adicionado
+- Supervisor de mensagens não respondidas: verifica a última mensagem de cada conversa a cada 4 segundos.
+- Retoma filas travadas, respostas com erro e mensagens que chegaram durante reinício do console.
+- Repete erros após 1 minuto e mensagens ignoradas após 15 minutos, sem duplicar o que já foi enviado.
+- Ignora spam, fornecedor, conversa encerrada sem saudação e mensagens com mais de 24 horas.
+- Respeita o toggle da resposta automática.
+
+### Verificação
+- 195 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.49] - 2026-11-26
 
 ### Corrigido

@@ -2047,6 +2047,11 @@ def main() -> int:
             args=(DB_PATH,),
             daemon=True,
         ).start()
+        threading.Thread(
+            target=whatsapp_auto_reply.supervise_loop,
+            args=(DB_PATH,),
+            daemon=True,
+        ).start()
     if os.environ.get("ANOTA_BIDI", "1") != "0":
         threading.Thread(target=whatsapp_bidi.run_forever, args=(DB_PATH,), daemon=True).start()
     if os.environ.get("ANOTA_AI", "1") != "0":

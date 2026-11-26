@@ -9,7 +9,7 @@ from anota_core.orders.repo import create_order
 from anota_core.outbox import repo as outbox
 from anota_core.outbox.repo import ensure_customer
 from anota_core.payments.settings import set_pix_key
-from anota_core.whatsapp import auto_reply, composer, contacts
+from anota_core.whatsapp import auto_reply, composer, contacts, flow
 from anota_core.whatsapp import settings as auto_settings
 
 
@@ -197,6 +197,88 @@ def test_processa_sugestao_para_crianca(monkeypatch) -> None:
     assert result is not None
     assert result["kind"] == "question"
     assert "sem a proteína" in sent[0]
+    conn.close()
+
+
+def _inbound(conn, message_id, body, customer_id, at=None, thread="thr_auto"):
+    stamp = at or int(time.time() * 1000)
+    conn.execute(
+        """INSERT INTO whatsapp_messages
+           (id, thread_id, customer_id, direction, author, body, sent_at, created_at)
+           VALUES (?, ?, ?, 'in', 'Joao', ?, ?, ?)""",
+        (message_id, thread, customer_id, body, stamp, stamp),
+    )
+    return stamp
+
+
+def _log(conn, message_id, status, created_at, thread="thr_auto"):
+    conn.execute(
+        """INSERT INTO auto_reply_log
+           (message_id, thread_id, mode, status, created_at)
+           VALUES (?, ?, 'heuristic', ?, ?)""",
+        (message_id, thread, status, created_at),
+    )
+
+
+def test_supervisor_pega_mensagem_sem_resposta() -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    _inbound(conn, "msg_sem_log", "bom dia", customer["id"])
+    claimed = auto_reply.claim_unanswered(conn)
+    assert [item["id"] for item in claimed] == ["msg_sem_log"]
+    assert claimed[0]["log_status"] == "missing"
+    conn.close()
+
+
+def test_supervisor_ignora_respondida_e_fila_recente() -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    now = int(time.time() * 1000)
+    _inbound(conn, "msg_ok", "bom dia", customer["id"], now)
+    _log(conn, "msg_ok", "sent", now)
+    assert auto_reply.claim_unanswered(conn) == []
+
+    conn.execute("DELETE FROM whatsapp_messages WHERE id = 'msg_ok'")
+    _inbound(conn, "msg_fila", "bom dia", customer["id"], now)
+    _log(conn, "msg_fila", "queued", now)
+    assert auto_reply.claim_unanswered(conn) == []
+    conn.close()
+
+
+def test_supervisor_retoma_fila_travada() -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    now = int(time.time() * 1000)
+    _inbound(conn, "msg_travada", "bom dia", customer["id"], now)
+    _log(conn, "msg_travada", "queued", now - 120_000)
+    claimed = auto_reply.claim_unanswered(conn)
+    assert [item["id"] for item in claimed] == ["msg_travada"]
+    status = conn.execute(
+        "SELECT status FROM auto_reply_log WHERE message_id = 'msg_travada'"
+    ).fetchone()["status"]
+    assert status == "error"
+    conn.close()
+
+
+def test_supervisor_respeita_encerrado_fornecedor_e_desligado() -> None:
+    conn, customer = setup()
+    now = int(time.time() * 1000)
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    _inbound(conn, "msg_encerrada", "xyz", customer["id"], now)
+    flow.close(conn, "thr_auto")
+    assert auto_reply.claim_unanswered(conn) == []
+    conn.execute("DELETE FROM whatsapp_messages WHERE id = 'msg_encerrada'")
+
+    _inbound(conn, "msg_saudacao", "oi", customer["id"], now)
+    claimed = auto_reply.claim_unanswered(conn)
+    assert [item["id"] for item in claimed] == ["msg_saudacao"]
+
+    contacts.set_kind(conn, customer["id"], "supplier")
+    assert auto_reply.claim_unanswered(conn) == []
+
+    contacts.set_kind(conn, customer["id"], "customer")
+    auto_settings.set_auto_reply(conn, enabled=False, mode="heuristic")
+    assert auto_reply.claim_unanswered(conn) == []
     conn.close()
 
 
