@@ -5,6 +5,20 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.10] - 2026-11-26
+
+### Adicionado
+- Landing page: seção **Atendimento com LLM**, com exemplo de conversa e confirmação de pagamento por declaração do atendente.
+- Bloco dos dois modos de confirmação: declaração no chat (manual) e API do Mercado Pago, com a regra de que só admin declara.
+- Cards de **Atendimento com LLM** e **Gastos categorizados** em Recursos.
+- Pergunta no FAQ sobre confirmação de pagamento pelo LLM.
+
+### Alterado
+- README registra o atendimento assistido por LLM no console.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; site sem termos, planos ou demonstração; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.9] - 2026-11-26
 
 ### Alterado
