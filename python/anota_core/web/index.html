@@ -4,13 +4,23 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>anota.aqui · operação</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
   <aside class="sidebar">
     <a class="brand" href="#/overview" aria-label="anota.aqui">
-      <span class="brand-mark">a</span>
-      <span class="brand-text">anota<span class="dot">.</span>aqui</span>
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="var(--text)"/>
+        <rect x="8" y="9" width="13" height="2" rx="1" fill="var(--bg)"/>
+        <rect x="8" y="14.5" width="9" height="2" rx="1" fill="var(--bg)" opacity="0.72"/>
+        <rect x="8" y="20" width="6" height="2" rx="1" fill="var(--bg)" opacity="0.42"/>
+        <circle cx="22.5" cy="21.5" r="2.6" fill="var(--accent)"/>
+      </svg>
+      <span class="brand-copy">
+        <span class="brand-text">anota<span class="dot">.</span>aqui</span>
+        <span class="brand-sub">operação local</span>
+      </span>
     </a>
 
     <nav class="nav" aria-label="Principal">
@@ -35,6 +45,7 @@
 
     <div class="sidebar-foot">
       <div class="local"><span class="dot-ok"></span> Local · neste computador</div>
+      <div class="license"><b>MIT</b> · grátis e sempre será</div>
       <div class="ver" id="sb-version">v…</div>
     </div>
   </aside>

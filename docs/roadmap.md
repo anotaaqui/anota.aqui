@@ -25,6 +25,7 @@
 - [x] Painel de gastos com categorias, fornecedores e regras automáticas
 - [x] Importação do extrato Dinheiro em conta (CSV) e lançamento manual
 - [x] Separação pessoa jurídica/física e categoria obrigatória para CNPJ
+- [x] Importação de cardápio do KiCardápio (mesclar, substituir, duplicar) com imagens
 - [ ] Geração automática do relatório de gastos via API
 - [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos, Gastos)
 - [x] Temas de interface (paleta, textura e tipografia)

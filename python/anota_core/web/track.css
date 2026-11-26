@@ -1,43 +1,43 @@
 :root {
   color-scheme: light;
-  --bg: #f3f6fb;
-  --card: #ffffff;
-  --text: #0f1a2c;
-  --muted: #5c6c85;
-  --muted-2: #7b8aa2;
-  --line: #e1e8f2;
-  --accent: #2563eb;
-  --accent-soft: #e8f0ff;
-  --ok: #0f9d67;
-  --bad: #d14343;
+  --bg: #f7f3ea;
+  --card: #fffdf8;
+  --text: #16140f;
+  --muted: #6d675c;
+  --muted-2: #8b7f6b;
+  --line: #e4dccb;
+  --accent: #c4442a;
+  --accent-soft: #f6e5df;
+  --ok: #3f7a4f;
+  --bad: #b23a3a;
   --font: "Segoe UI", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --display: Georgia, "Times New Roman", serif;
 }
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
   min-height: 100vh;
-  background: radial-gradient(1200px 500px at 50% -10%, #e6eefc 0%, var(--bg) 60%);
+  background: radial-gradient(1200px 500px at 50% -10%, #efe9dc 0%, var(--bg) 60%);
   color: var(--text);
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 .shell { width: min(520px, 100%); margin: 0 auto; padding: 28px 18px 40px; }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; letter-spacing: -.02em; margin-bottom: 18px; }
-.brand .mark {
-  width: 28px; height: 28px; border-radius: 8px;
-  display: grid; place-items: center;
-  background: linear-gradient(140deg, #2563eb, #0ea5e9);
-  color: #fff; font-weight: 800; font-size: 16px;
+.brand {
+  display: flex; align-items: center; gap: 9px;
+  font-family: var(--display); font-size: 19px; font-weight: 400;
+  letter-spacing: -0.02em; margin-bottom: 18px;
 }
+.brand .mark { width: 30px; height: 30px; border-radius: 9px; display: block; flex: none; }
 .brand .dot { color: var(--accent); }
 
 .card {
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 18px;
-  box-shadow: 0 1px 2px rgba(15,26,44,.05), 0 24px 60px -36px rgba(15,26,44,.35);
+  box-shadow: 0 1px 2px rgba(60,45,25,.06), 0 24px 60px -36px rgba(60,45,25,.35);
   overflow: hidden;
 }
 .loading { padding: 42px 22px; text-align: center; color: var(--muted); font-size: 14px; }
@@ -45,19 +45,19 @@ body {
 .head { padding: 20px 22px 16px; border-bottom: 1px solid var(--line); }
 .head .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .head .order { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted-2); }
-.head h1 { margin: 6px 0 4px; font-size: 23px; letter-spacing: -.03em; }
+.head h1 { margin: 6px 0 4px; font-family: var(--display); font-weight: 400; font-size: 27px; letter-spacing: -.02em; }
 .head p { margin: 0; font-size: 13px; color: var(--muted); }
 
 .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
-.pill.ok { background: #e6f7ef; color: var(--ok); }
-.pill.bad { background: #fdecec; color: var(--bad); }
+.pill.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.pill.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
 
 .eta {
   margin: 14px 22px 0;
   padding: 12px 14px;
   border-radius: 12px;
   background: var(--accent-soft);
-  color: #173a7a;
+  color: #7a2e1c;
   font-size: 13px;
   display: flex;
   justify-content: space-between;
@@ -78,7 +78,7 @@ body {
 .steps .dot {
   width: 20px; height: 20px; border-radius: 50%;
   border: 2px solid var(--line);
-  background: #fff;
+  background: var(--card);
   z-index: 1;
 }
 .steps li.done .dot { border-color: var(--ok); background: var(--ok); }
@@ -96,6 +96,7 @@ body {
 .footer { padding: 14px 22px 18px; border-top: 1px solid var(--line); margin-top: 18px; display: flex; justify-content: space-between; gap: 12px; font-size: 11.5px; color: var(--muted-2); }
 .foot { text-align: center; font-size: 11.5px; color: var(--muted-2); margin: 18px 0 0; }
 
-.canceled { margin: 16px 22px 0; padding: 12px 14px; border-radius: 12px; background: #fdecec; color: var(--bad); font-size: 13px; }
+.canceled { margin: 16px 22px 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--bad) 8%, transparent); color: var(--bad); font-size: 13px; }
 .error { padding: 42px 22px; text-align: center; color: var(--muted); }
 .error strong { display: block; color: var(--text); font-size: 16px; margin-bottom: 6px; }
+.brand-foot { margin-top: 6px; font-size: 11px; opacity: .75; }

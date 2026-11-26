@@ -20,6 +20,8 @@ from ..alerts import add as add_alert
 from ..alerts import clear as clear_alerts
 from ..alerts import list_recent as list_alerts
 from ..alerts import mark_all_read, mark_read, remove as remove_alert, unread_count
+from ..catalog import kicardapio
+from ..catalog.kicardapio import CatalogImportError
 from ..db import migrate, open_db, transaction
 from ..expenses import csv_import as expense_import
 from ..expenses import repo as expenses
@@ -211,7 +213,7 @@ def _catalog(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     result = []
     for category in categories:
         items = conn.execute(
-            """SELECT i.name, i.price_cents, i.description, i.active, s.name AS station
+            """SELECT i.name, i.price_cents, i.description, i.active, s.name AS station, i.image_url
                FROM items i LEFT JOIN stations s ON s.id = i.station_id
                WHERE i.category_id = ? ORDER BY i.sort, i.name""",
             (category["id"],),
@@ -877,6 +879,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/app.css":
             self._file("app.css", "text/css; charset=utf-8")
             return
+        if self.path == "/favicon.svg":
+            self._file("favicon.svg", "image/svg+xml")
+            return
         if self.path == "/app.js":
             self._file("app.js", "application/javascript; charset=utf-8")
             return
@@ -1028,6 +1033,15 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/expenses/import":
                 self._json(200, _import_expenses(conn, body))
                 return
+            if path == "/api/catalog/preview":
+                payload = kicardapio.fetch_menu(str(body.get("url") or ""))
+                self._json(200, {"ok": True, "preview": kicardapio.preview(payload)})
+                return
+            if path == "/api/catalog/import":
+                payload = kicardapio.fetch_menu(str(body.get("url") or ""))
+                result = kicardapio.import_menu(conn, payload, str(body.get("mode") or "merge"))
+                self._json(200, {"ok": True, "result": result, "catalog": _catalog(conn)})
+                return
             if path == "/api/expense-categories":
                 expenses.create_category(conn, str(body.get("name") or ""))
                 self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
@@ -1108,7 +1122,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         except DemoError as error:
             self._json(409, {"error": str(error)})
-        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError) as error:
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError) as error:
             self._json(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001
             self._json(500, {"error": f"{type(error).__name__}: {error}"})

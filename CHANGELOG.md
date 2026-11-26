@@ -5,6 +5,22 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.18] - 2026-11-26
+
+### Adicionado
+- **Importação de cardápio do KiCardápio** em Ajustes e no Cardápio: link público, prévia com categorias/itens e três modos — mesclar, substituir e duplicar.
+- Importador com descoberta da API pública no HTML, sem credenciais de terceiros no código; preços promocionais, estação por categoria e deduplicação por `external_id`.
+- **Imagens** dos itens importadas e exibidas no cardápio e na prévia da importação.
+- Migração 010 com `source`, `external_id` e `image_url` no catálogo.
+- Logo da marca no sidebar, card “O console é seu” em Ajustes, favicon e página de acompanhamento com a identidade da landing.
+
+### Alterado
+- Cardápio importado do Toca do Sabor: 4 categorias e 29 itens.
+- Página de acompanhamento do cliente passa a usar a paleta editorial (creme, tinta e terracota).
+
+### Verificação
+- 79 testes Python, 48 TypeScript, schema 10; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.17] - 2026-11-26
 
 ### Alterado

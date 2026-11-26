@@ -199,6 +199,7 @@ const state = {
   exCategory: "all",
   exQuery: "",
   exRequestId: 0,
+  kc: { url: "", preview: null },
   notifications: [],
   notifKnown: new Set(),
   notifOpen: false,
@@ -464,19 +465,26 @@ function messages(data) {
 
 function menu(data) {
   const total = data.catalog.reduce((sum, category) => sum + category.items.length, 0);
+  const thumb = (item) => item.image_url
+    ? `<img class="cat-thumb" src="${esc(item.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" width="52" height="52">`
+    : `<span class="cat-thumb empty" aria-hidden="true">${esc((item.name || "?").slice(0, 1).toUpperCase())}</span>`;
   return `
-  <div class="page-head"><div><h2>Cardápio</h2><p>${data.catalog.length} categorias · ${total} itens</p></div></div>
-  <div class="note"><span>${icon("menu", 18)}</span><div>Cadastro em leitura nesta versão. Edição e importação assistida entram na próxima etapa.</div></div>
+  <div class="page-head">
+    <div><h2>Cardápio</h2><p>${data.catalog.length} categorias · ${total} itens</p></div>
+    <div class="row"><button class="btn primary" data-action="kc-open">Importar cardápio</button></div>
+  </div>
+  <div class="note"><span>${icon("menu", 18)}</span><div>${data.catalog.length ? "Leitura nesta versão. Reimporte pelo KiCardápio para atualizar preços e itens." : "Cardápio vazio. Importe o cardápio público de um restaurante do KiCardápio."}</div></div>
   <div class="cat-grid">
     ${data.catalog.length ? data.catalog.map((category) => `<div class="cat">
       <div class="cat-head"><h3>${esc(category.name)}</h3><span class="muted-2" style="font-size:11.5px">${category.items.length} itens</span></div>
       <div class="cat-items">
         ${category.items.map((item) => `<div class="cat-item">
+          ${thumb(item)}
           <div><div class="name">${esc(item.name)}</div><div class="desc">${esc(item.description || "")}${item.station ? ` · ${esc(item.station)}` : ""}</div></div>
           <div class="price">${money(item.price_cents)}</div>
         </div>`).join("")}
       </div>
-    </div>`).join("") : `<div class="card"><div class="empty"><strong>Cardápio vazio</strong>Crie a demonstração para ver o catálogo.</div></div>`}
+    </div>`).join("") : `<div class="card"><div class="empty"><strong>Cardápio vazio</strong>Importe um cardápio do KiCardápio para começar.<div style="margin-top:14px"><button class="btn primary" data-action="kc-open">Importar cardápio</button></div></div></div>`}
   </div>`;
 }
 
@@ -1111,10 +1119,119 @@ function exRulesModal() {
   });
 }
 
+function kcModal() {
+  if (!state.kc.preview) {
+    openModal({
+      title: "Adicionar restaurante",
+      body: `
+        <label class="field">
+          <span>Link do cardápio no KiCardápio</span>
+          <input class="input" id="kc-url" placeholder="https://kicardapio.com.br/toca-do-sabor" value="${esc(state.kc.url)}" autocomplete="off">
+        </label>
+        <p class="hint">O importador lê categorias, itens, descrições e preços públicos. O link precisa ser do kicardapio.com.br.</p>`,
+      confirmLabel: "Buscar cardápio",
+      onConfirm: async () => {
+        const url = ($("#kc-url").value || "").trim();
+        if (!url) throw new Error("Informe o link do cardápio");
+        const result = await api("/api/catalog/preview", { url });
+        state.kc = { url, preview: result.preview };
+        setTimeout(() => kcModal(), 120);
+      },
+    });
+    setTimeout(() => $("#kc-url")?.focus(), 60);
+    return;
+  }
+
+  const preview = state.kc.preview;
+  const sample = (preview.sample || []).map((item) => `
+    <div class="manage-row">
+      <span class="manage-item">
+        ${item.image_url ? `<img class="manage-thumb" src="${esc(item.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}
+        <span>${esc(item.name)}${item.category ? ` <small class="muted-2">· ${esc(item.category)}</small>` : ""}</span>
+      </span>
+      <span class="num">${money(item.price_cents)}</span>
+    </div>`).join("");
+
+  openModal({
+    title: "Importar cardápio",
+    body: `
+      <div class="classify-head">
+        <div>
+          <strong>${esc(preview.restaurant.name || "Restaurante")}</strong>
+          <span>${preview.counts.categories} categorias · ${preview.counts.items} itens</span>
+        </div>
+        <span class="badge b-info">KiCardápio</span>
+      </div>
+      <div class="manage-list" style="margin-top:12px">${sample}</div>
+      <div class="mode-picker">
+        ${[
+          ["merge", "Mesclar", "Atualiza itens existentes e adiciona os novos; mantém o restante do cardápio."],
+          ["replace", "Substituir", "Apaga o cardápio atual e importa este. O histórico dos pedidos é preservado."],
+          ["duplicate", "Duplicar", "Mantém o cardápio atual e cria uma cópia separada deste restaurante."],
+        ].map(([value, label, description]) => `
+          <label class="mode-option">
+            <input type="radio" name="kc-mode" value="${value}" ${value === "merge" ? "checked" : ""}>
+            <span><strong>${label}</strong><small>${description}</small></span>
+          </label>`).join("")}
+      </div>
+      <p class="hint">${esc(preview.limitations || "")}</p>
+      <button class="btn sm ghost" data-action="kc-reset">Trocar link</button>`,
+    confirmLabel: "Importar",
+    onConfirm: async () => {
+      const mode = document.querySelector('input[name="kc-mode"]:checked')?.value || "merge";
+      const result = await api("/api/catalog/import", { url: state.kc.url, mode });
+      const stats = result.result;
+      state.kc = { url: state.kc.url, preview: null };
+      await load();
+      location.hash = "#/menu";
+      toast(
+        `${stats.categories_created + stats.categories_updated} categorias e ${stats.items_created + stats.items_updated} itens importados`,
+        "ok"
+      );
+    },
+  });
+}
+
 function settings(data) {
   const activeTheme = document.documentElement.dataset.theme || "grafite";
+  const catalogCategories = data.catalog.length;
+  const catalogItems = data.catalog.reduce((sum, category) => sum + category.items.length, 0);
   return `
   <div class="page-head"><div><h2>Ajustes</h2><p>Operação local, aparência e demonstração.</p></div></div>
+
+  <div class="card" style="margin-bottom:16px" id="restaurante">
+    <div class="card-head"><h3>Restaurante</h3><span class="hint">KiCardápio</span></div>
+    <div class="card-body">
+      <div class="line"><span class="muted">Cardápio atual</span><span>${catalogCategories} categorias · ${catalogItems} itens</span></div>
+      <p class="help" style="margin:10px 0 14px">Adicione um restaurante pelo link público do KiCardápio. Você escolhe entre mesclar, substituir ou duplicar o cardápio atual.</p>
+      <button class="btn primary" data-action="kc-open">Adicionar restaurante</button>
+    </div>
+  </div>
+
+  <div class="brand-card">
+    <div class="brand-card-main">
+      <svg class="brand-card-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="9" fill="var(--text)"/>
+        <rect x="8" y="9" width="13" height="2" rx="1" fill="var(--bg)"/>
+        <rect x="8" y="14.5" width="9" height="2" rx="1" fill="var(--bg)" opacity="0.72"/>
+        <rect x="8" y="20" width="6" height="2" rx="1" fill="var(--bg)" opacity="0.42"/>
+        <circle cx="22.5" cy="21.5" r="2.6" fill="var(--accent)"/>
+      </svg>
+      <div>
+        <span class="brand-card-kicker">anota.aqui · operação local</span>
+        <h3>O console é seu.</h3>
+        <p>Sem servidor centralizado, sem assinatura e sem venda de dados. O banco fica nesta máquina.</p>
+        <p class="brand-card-free">É grátis e sempre será.</p>
+      </div>
+    </div>
+    <div class="brand-card-meta">
+      <span>versão <b>${esc(data.version)}</b></span>
+      <span>licença MIT</span>
+      <a href="https://zionfm.github.io/" target="_blank" rel="noreferrer">Site</a>
+      <a href="https://zionfm.github.io/licenca.html" target="_blank" rel="noreferrer">Licença</a>
+      <a href="https://zionfm.github.io/privacidade.html" target="_blank" rel="noreferrer">Privacidade</a>
+    </div>
+  </div>
 
   <div class="card" id="appearance">
     <div class="card-head"><h3>Aparência</h3><span class="hint">paleta, textura e tipografia</span></div>
@@ -1860,6 +1977,16 @@ document.addEventListener("click", async (event) => {
       } catch (error) {
         toast(error.message || "Falha ao remover regra", "bad");
       }
+      break;
+
+    case "kc-open":
+      state.kc = { url: state.kc.url || "", preview: null };
+      kcModal();
+      break;
+
+    case "kc-reset":
+      state.kc.preview = null;
+      kcModal();
       break;
 
     case "notifications":
