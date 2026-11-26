@@ -162,6 +162,11 @@ def correct_order(
                 order_id,
             ),
         )
+        conn.execute(
+            """UPDATE notifications SET read_at = ?
+               WHERE kind = 'system' AND ref LIKE ? AND read_at IS NULL""",
+            (_now(), f"correction:{order_id}:%"),
+        )
     message_id = None
     if notify and (info["issues"] or force) and order["status"] not in TERMINAL:
         body = correction_message(info, conn)

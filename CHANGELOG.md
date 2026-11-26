@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.59] - 2026-11-26
+
+### Corrigido
+- Ao corrigir o total, os avisos de “Conferir total” daquele pedido são marcados como lidos.
+
+### Verificação
+- 210 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.58] - 2026-11-26
 
 ### Corrigido
