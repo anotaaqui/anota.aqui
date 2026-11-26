@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.35] - 2026-11-26
+
+### Ajustado
+- Ajustes reorganizados em abas: **Geral**, **Cozinha**, **Atendimento** e **Sistema**.
+- Formulários e valores permanecem na tela ao alternar entre as abas.
+- Restaurante e Aparência em Geral; tempos e impressora em Cozinha; LLM, resposta automática e notificações em Atendimento; operação, demonstração e sobre em Sistema.
+
+### Verificação
+- 156 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.34] - 2026-11-26
 
 ### Adicionado

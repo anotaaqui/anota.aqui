@@ -315,6 +315,7 @@ const state = {
   indicators: null,
   indicatorDays: 30,
   indicatorLoading: false,
+  settingsTab: "general",
   notifKnown: new Set(),
   notifOpen: false,
   notifInit: false,
@@ -579,8 +580,19 @@ function render() {
     if (state.mpTab === "out") ensureExpenses();
     else applyMpFilter();
   }
+  if (state.view === "settings") applySettingsTab();
   applyKitchenMode();
   if (state.view === "indicators") ensureIndicators();
+}
+
+function applySettingsTab() {
+  const active = state.settingsTab || "general";
+  document.querySelectorAll("[data-settings-group]").forEach((node) => {
+    node.hidden = node.dataset.settingsGroup !== active;
+  });
+  document.querySelectorAll('[data-action="settings-tab"]').forEach((button) => {
+    button.classList.toggle("active", button.dataset.tab === active);
+  });
 }
 
 function kpi(label, value, sub, iconName) {
@@ -2134,10 +2146,19 @@ function settings(data) {
   const ai = data.ai || {};
   const catalogCategories = data.catalog.length;
   const catalogItems = data.catalog.reduce((sum, category) => sum + category.items.length, 0);
+  const settingsTabs = [
+    ["general", "Geral"],
+    ["kitchen", "Cozinha"],
+    ["service", "Atendimento"],
+    ["system", "Sistema"],
+  ];
   return `
-  <div class="page-head"><div><h2>Ajustes</h2><p>Operação local, aparência e demonstração.</p></div></div>
+  <div class="page-head"><div><h2>Ajustes</h2><p>Configurações organizadas por área.</p></div></div>
+  <div class="toolbar">
+    ${settingsTabs.map(([id, label]) => `<button class="chip ${state.settingsTab === id ? "active" : ""}" data-action="settings-tab" data-tab="${id}">${label}</button>`).join("")}
+  </div>
 
-  <div class="card" style="margin-bottom:16px" id="restaurante">
+  <div class="card" style="margin-bottom:16px" id="restaurante" data-settings-group="general">
     <div class="card-head"><h3>Restaurante</h3><span class="hint">KiCardápio</span></div>
     <div class="card-body">
       <div class="line"><span class="muted">Cardápio atual</span><span>${catalogCategories} categorias · ${catalogItems} itens</span></div>
@@ -2146,7 +2167,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="card" id="kitchen-config" style="margin-bottom:16px">
+  <div class="card" id="kitchen-config" style="margin-bottom:16px" data-settings-group="kitchen">
     <div class="card-head"><h3>Cozinha e entrega</h3><span class="hint">tempo de tolerância</span></div>
     <div class="card-body">
       <div class="form-grid">
@@ -2161,7 +2182,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="card" id="printing" style="margin-bottom:16px">
+  <div class="card" id="printing" style="margin-bottom:16px" data-settings-group="kitchen">
     <div class="card-head"><h3>Impressora da cozinha</h3><span class="hint">comanda automática</span></div>
     <div class="card-body">
       <label class="switch">
@@ -2186,7 +2207,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="card" id="ai" style="margin-bottom:16px">
+  <div class="card" id="ai" style="margin-bottom:16px" data-settings-group="service">
     <div class="card-head"><h3>Triagem e respostas com LLM</h3><span class="hint">${esc(ai.provider || "deepseek")}</span></div>
     <div class="card-body">
       <label class="switch">
@@ -2223,7 +2244,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="card" id="auto-reply" style="margin-bottom:16px">
+  <div class="card" id="auto-reply" style="margin-bottom:16px" data-settings-group="service">
     <div class="card-head"><h3>Resposta automática</h3><span class="hint">envio sob sua responsabilidade</span></div>
     <div class="card-body">
       <label class="switch">
@@ -2249,7 +2270,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="brand-card">
+  <div class="brand-card" data-settings-group="system">
     <div class="brand-card-main">
       <svg class="brand-card-mark" viewBox="0 0 32 32" aria-hidden="true">
         <rect width="32" height="32" rx="9" fill="var(--text)"/>
@@ -2274,7 +2295,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="card" id="appearance">
+  <div class="card" id="appearance" data-settings-group="general">
     <div class="card-head"><h3>Aparência</h3><span class="hint">paleta, textura e tipografia</span></div>
     <div class="card-body">
       <div class="theme-grid">
@@ -2292,7 +2313,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="card" style="margin-top:16px">
+  <div class="card" style="margin-top:16px" data-settings-group="service">
     <div class="card-head"><h3>Notificações</h3><span class="hint">Pix recebido</span></div>
     <div class="card-body">
       <label class="switch">
@@ -2304,7 +2325,7 @@ function settings(data) {
     </div>
   </div>
 
-  <div class="grid two-even" style="margin-top:16px">
+  <div class="grid two-even" style="margin-top:16px" data-settings-group="system">
     <div class="card">
       <div class="card-head"><h3>Operação</h3></div>
       <div class="card-body">
@@ -3802,6 +3823,11 @@ document.addEventListener("click", async (event) => {
     case "kc-reset":
       state.kc.preview = null;
       kcModal();
+      break;
+
+    case "settings-tab":
+      state.settingsTab = target.dataset.tab || "general";
+      applySettingsTab();
       break;
 
     case "auto-send-save": {

@@ -398,6 +398,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   box-shadow: var(--shadow);
   overflow: hidden;
 }
+[data-settings-group][hidden] { display: none !important; }
 .card-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 14px 16px;
