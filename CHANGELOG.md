@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.65] - 2026-11-26
+
+### Corrigido
+- Notificações do topo: cabeçalho, lista e rodapé não são mais cortados.
+- A lista de notificações rola dentro do painel e os textos longos quebram linha.
+- O portal recarrega sozinho quando o console é atualizado, sem precisar F5.
+
+### Verificação
+- 216 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.64] - 2026-11-26
 
 ### Corrigido

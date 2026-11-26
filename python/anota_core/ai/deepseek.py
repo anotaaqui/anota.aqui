@@ -683,7 +683,17 @@ def suggest_reply(
         and order
         and fee
         and str((order or {}).get("fulfillment") or "") == "delivery"
-        and ("total" in body.lower() or "r$" in body.lower())
+        and any(
+            word in body.lower()
+            for word in (
+                "total",
+                "r$",
+                "anotei",
+                "endere",
+                "portaria",
+                "confirm",
+            )
+        )
         and "taxa" not in body.lower()
     ):
         subtotal = str((order or {}).get("subtotal") or "")

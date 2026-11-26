@@ -609,6 +609,44 @@ def test_status_message_rejeita_frase_repetida(monkeypatch) -> None:
     conn.close()
 
 
+def test_resposta_de_acesso_cita_total_com_taxa(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Entendi, Thalita! Anotei que não é para subir, só entregar na portaria.",
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "Não é pra subir"}],
+        order={
+            "status": "dispatched",
+            "pagamento": "pending",
+            "total": "R$ 35,00",
+            "subtotal": "R$ 30,00",
+            "taxa_entrega": "R$ 5,00",
+            "fulfillment": "delivery",
+            "forma_pagamento": "cash",
+        },
+    )
+    body = result["body"]
+    assert "taxa de entrega" in body.lower()
+    assert "R$ 35,00" in body
+    conn.close()
+
+
 def test_sugestao_bloqueia_fornecedor(monkeypatch) -> None:
     content = json.dumps(
         {

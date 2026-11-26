@@ -370,7 +370,17 @@ async function load(first = false) {
   try {
     const response = await fetch("/api/app", { cache: "no-store" });
     if (!response.ok) throw new Error("Não foi possível carregar os dados");
-    state.data = await response.json();
+    const data = await response.json();
+    const previousVersion = state.data && state.data.version;
+    state.data = data;
+    if (previousVersion && data.version && previousVersion !== data.version) {
+      const active = document.activeElement;
+      const typing = active && ["INPUT", "TEXTAREA"].includes(active.tagName);
+      if (!typing) {
+        location.reload();
+        return;
+      }
+    }
     state.lastLoaded = Date.now();
     state.error = null;
     for (const thread of (state.data.whatsapp && state.data.whatsapp.threads) || []) {

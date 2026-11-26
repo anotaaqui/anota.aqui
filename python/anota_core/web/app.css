@@ -1172,11 +1172,20 @@ body.kitchen-mode .ticket-items { font-size: 13px; }
   border-radius: var(--radius); box-shadow: var(--shadow);
   z-index: 25; display: flex; flex-direction: column; overflow: hidden;
 }
-.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
-.notif-list { overflow-y: auto; padding: 6px; display: grid; gap: 4px; }
+.notif-head {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; row-gap: 8px; gap: 10px;
+  padding: 12px 14px; border-bottom: 1px solid var(--border);
+}
+.notif-head > div:first-child { min-width: 0; }
+.notif-head .row { flex-wrap: wrap; justify-content: flex-end; }
+.notif-list {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: grid; gap: 4px;
+}
 .notif-item {
   display: flex; align-items: stretch; border-radius: 10px;
-  border: 1px solid transparent; overflow: hidden;
+  border: 1px solid transparent;
   transition: background .15s ease, border-color .15s ease;
 }
 .notif-item.unread { background: color-mix(in srgb, var(--accent) 8%, transparent); border-color: color-mix(in srgb, var(--accent) 24%, transparent); }
@@ -1189,9 +1198,9 @@ body.kitchen-mode .ticket-items { font-size: 13px; }
 .notif-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); margin-top: 6px; flex: none; }
 .notif-item.unread .notif-dot { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
 .notif-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.notif-item strong { font-size: 12.5px; }
+.notif-item strong { font-size: 12.5px; overflow-wrap: anywhere; }
 .notif-body { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.notif-item time { font-size: 10.5px; color: var(--muted-2); }
+.notif-item time { font-size: 10.5px; color: var(--muted-2); overflow-wrap: anywhere; }
 .notif-go { align-self: center; flex: none; color: var(--muted-2); opacity: 0; transition: opacity .15s ease, transform .15s ease; }
 .notif-main:hover .notif-go { opacity: 1; transform: translateX(2px); }
 .notif-del {
@@ -1201,7 +1210,8 @@ body.kitchen-mode .ticket-items { font-size: 13px; }
 }
 .notif-item:hover .notif-del, .notif-del:focus-visible { opacity: 1; }
 .notif-del:hover { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
-.notif-foot { padding: 10px 14px; border-top: 1px solid var(--border); }
+.notif-foot { padding: 10px 14px; border-top: 1px solid var(--border); flex: none; }
+.notif-foot .btn { width: 100%; justify-content: center; }
 @media (hover: none) { .notif-del { opacity: 1; } }
 @media (max-width: 900px) { .notif-panel { top: 58px; right: 12px; } }
 

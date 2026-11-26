@@ -141,11 +141,10 @@ def apply(
             if reference:
                 data["reference"] = reference
                 changed = True
-        if not current["access_notes"]:
-            access = _access(text)
-            if access:
-                data["access_notes"] = access
-                changed = True
+        access = _access(text)
+        if access and access != str(current["access_notes"] or ""):
+            data["access_notes"] = access
+            changed = True
         if not changed:
             return None
         try:
