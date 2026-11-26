@@ -28,7 +28,20 @@ class FakeMercadoPago:
                     "date_approved": "2026-11-26T10:00:10.000-03:00",
                     "external_reference": self.order_id,
                     "description": f"Pedido #{self.order_number}",
-                    "payer": {"email": "cliente@exemplo.com"},
+                    "payer": {
+                        "email": "cliente@exemplo.com",
+                        "first_name": "Ana",
+                        "last_name": "Prado",
+                        "id": "2687712676",
+                        "identification": {"type": "CPF", "number": "12345678909"},
+                        "phone": {"area_code": "11", "number": "988887777"},
+                    },
+                    "point_of_interaction": {
+                        "type": "PSP_TRANSFER",
+                        "transaction_data": {
+                            "bank_info": {"payer": {"long_name": "Banco Exemplo S.A."}}
+                        },
+                    },
                     "payment_method": {"id": "pix"},
                 },
                 {
@@ -71,6 +84,12 @@ def test_sync_importa_e_vincula_pedido() -> None:
     assert rows["mp_approved"]["order_id"] == order["id"]
     assert rows["mp_approved"]["fee_cents"] == 54
     assert rows["mp_approved"]["net_cents"] == 5426
+    assert rows["mp_approved"]["payer_name"] == "Ana Prado"
+    assert rows["mp_approved"]["payer_document"] == "12345678909"
+    assert rows["mp_approved"]["payer_document_type"] == "CPF"
+    assert rows["mp_approved"]["payer_phone"] == "11988887777"
+    assert rows["mp_approved"]["payer_id"] == "2687712676"
+    assert rows["mp_approved"]["payer_bank"] == "Banco Exemplo S.A."
     assert rows["mp_pending"]["order_id"] is None
 
     # idempotente
@@ -94,6 +113,27 @@ def test_stats_do_painel() -> None:
     assert data["totals"]["approved"] == 1
     assert len(data["series"]) == 14
     assert len(data["transactions"]) == 2
+    conn.close()
+
+
+def test_sync_marca_ambiente_de_producao() -> None:
+    conn, order = setup()
+    fake = FakeMercadoPago(order["id"], order["number"])
+    mp.sync(conn, days=30, client=MercadoPagoClient("TEST-1234567890", transport=fake))
+
+    rows = conn.execute("SELECT environment FROM mp_transactions").fetchall()
+    assert {row["environment"] for row in rows} == {"production"}
+    conn.close()
+
+
+def test_sync_marca_ambiente_de_teste_no_sandbox() -> None:
+    conn, order = setup()
+    configure_mercadopago(conn, access_token="TEST-1234567890", sandbox=True)
+    fake = FakeMercadoPago(order["id"], order["number"])
+    mp.sync(conn, days=30, client=MercadoPagoClient("TEST-1234567890", transport=fake))
+
+    rows = conn.execute("SELECT environment FROM mp_transactions").fetchall()
+    assert {row["environment"] for row in rows} == {"test"}
     conn.close()
 
 

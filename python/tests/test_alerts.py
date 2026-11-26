@@ -17,6 +17,7 @@ def _stamp() -> str:
 class FakeLive:
     def __init__(self) -> None:
         self.status = "pending"
+        self.payer: dict = {}
 
     def __call__(self, method, url, body, headers):
         status = self.status
@@ -32,6 +33,7 @@ class FakeLive:
                     "date_created": _stamp(),
                     "date_approved": _stamp() if status == "approved" else None,
                     "description": "Pix no balcão",
+                    "payer": self.payer,
                     "payment_method": {"id": "pix"},
                 }
             ],
@@ -62,6 +64,21 @@ def test_alerts_basico() -> None:
     assert items[0]["title"] == "Teste"
     alerts.mark_all_read(conn)
     assert alerts.unread_count(conn) == 0
+    conn.close()
+
+
+def test_remove_e_limpar_notificacoes() -> None:
+    conn = setup()
+    first = alerts.add(conn, kind="system", ref="a", title="A", body="ok")
+    alerts.add(conn, kind="system", ref="b", title="B", body="ok")
+
+    assert alerts.remove(conn, first["id"]) is True
+    assert alerts.remove(conn, "nao-existe") is False
+    assert alerts.unread_count(conn) == 1
+
+    assert alerts.clear(conn) == 1
+    assert alerts.unread_count(conn) == 0
+    assert alerts.list_recent(conn) == []
     conn.close()
 
 
@@ -106,6 +123,38 @@ def test_pix_aprovado_notifica_uma_vez() -> None:
 
     # nova sincronização não duplica
     mp.sync(conn, days=1, client=client)
+    assert alerts.unread_count(conn) == 1
+    conn.close()
+
+
+def test_notificacao_e_enriquecida_com_dados_do_pagador() -> None:
+    conn = setup()
+    fake = FakeLive()
+    fake.status = "approved"
+    client = MercadoPagoClient("TEST", transport=fake)
+    now = int(datetime.now().timestamp() * 1000)
+    mp.sync(conn, days=1, client=client, notify_since=now - 60_000)
+
+    items = alerts.list_recent(conn)
+    assert items[0]["payload"]["payer_name"] is None
+    assert "Pagador não identificado" in items[0]["body"]
+
+    fake.payer = {
+        "first_name": "Ana",
+        "last_name": "Prado",
+        "identification": {"type": "CPF", "number": "12345678909"},
+        "phone": {"area_code": "11", "number": "988887777"},
+    }
+    conn.execute(
+        "UPDATE mp_sync_state SET last_sync_at = ? WHERE id = 1", (now - 60_000,)
+    )
+    mp.sync(conn, days=1, client=client)
+
+    items = alerts.list_recent(conn)
+    assert items[0]["payload"]["payer_name"] == "Ana Prado"
+    assert items[0]["payload"]["payer_document"] == "123.456.789-09"
+    assert items[0]["payload"]["payer_phone"] == "11988887777"
+    assert "Ana Prado" in items[0]["body"]
     assert alerts.unread_count(conn) == 1
     conn.close()
 

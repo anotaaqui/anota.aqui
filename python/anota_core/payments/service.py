@@ -101,8 +101,8 @@ def create_charge(
         INSERT INTO payment_charges
           (id, order_id, provider, provider_payment_id, external_reference, amount_cents,
            status, copy_paste, qr_image, expires_at, last_checked_at, attempts,
-           fee_cents, net_amount_cents, created_at, updated_at)
-        VALUES (?, ?, 'mercadopago', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
+           fee_cents, net_amount_cents, environment, created_at, updated_at)
+        VALUES (?, ?, 'mercadopago', ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
         """,
         (
             charge_id,
@@ -117,6 +117,7 @@ def create_charge(
             now,
             result.fee_cents,
             result.net_cents,
+            "test" if policy.mp_sandbox else "production",
             now,
             now,
         ),

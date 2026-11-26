@@ -18,6 +18,8 @@
 - [x] Adaptador Mercado Pago com polling e idempotência
 - [x] Painel dedicado do Mercado Pago (histórico, KPIs, filtros)
 - [x] Notificações em tempo real de Pix recebido
+- [x] Notificações clicáveis, com remoção individual e limpeza total
+- [x] Dados do pagador (nome, documento, telefone, banco, ID) no histórico e no modal
 - [x] Modal de recebimento de Pix com toggle em Ajustes
 - [x] Avisos automáticos ao cliente e página de acompanhamento
 - [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos)

@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import Any
 
 from ..alerts import add as add_alert
+from ..alerts import clear as clear_alerts
 from ..alerts import list_recent as list_alerts
-from ..alerts import mark_all_read, mark_read, unread_count
+from ..alerts import mark_all_read, mark_read, remove as remove_alert, unread_count
 from ..db import migrate, open_db, transaction
 from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
@@ -506,6 +507,68 @@ def reset_demo(conn: sqlite3.Connection) -> dict[str, Any]:
     return seed_demo(conn)
 
 
+def purge_demo(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Remove tudo que veio de demonstração, sem recriar nada."""
+    seed_orders = [
+        row["id"] for row in conn.execute("SELECT id FROM orders WHERE created_by = 'seed'")
+    ]
+    removed = {"orders": len(seed_orders), "transactions": 0, "notifications": 0}
+    with transaction(conn):
+        for table in (
+            "payment_events",
+            "payment_charges",
+            "order_events",
+            "payments",
+            "order_items",
+        ):
+            for order_id in seed_orders:
+                conn.execute(f"DELETE FROM {table} WHERE order_id = ?", (order_id,))
+        for order_id in seed_orders:
+            conn.execute("DELETE FROM outbox_items WHERE order_id = ?", (order_id,))
+        conn.execute(
+            "DELETE FROM outbox_events WHERE item_id NOT IN (SELECT id FROM outbox_items)"
+        )
+        for order_id in seed_orders:
+            conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+
+        removed["transactions"] = conn.execute(
+            "DELETE FROM mp_transactions WHERE source = 'demo'"
+        ).rowcount
+        removed["notifications"] = conn.execute(
+            "DELETE FROM notifications WHERE kind = 'mp_pix' AND ref LIKE 'demo_%'"
+        ).rowcount
+
+        remaining = conn.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"]
+        if not remaining:
+            for table in (
+                "outbox_events",
+                "outbox_items",
+                "whatsapp_threads",
+                "customers",
+                "item_tags",
+                "availability",
+                "item_modifier_groups",
+                "modifiers",
+                "modifier_groups",
+                "items",
+                "categories",
+                "stations",
+            ):
+                conn.execute(f"DELETE FROM {table}")
+            removed["catalog"] = True
+        else:
+            keep = "SELECT DISTINCT customer_id FROM orders WHERE customer_id IS NOT NULL"
+            conn.execute(f"DELETE FROM outbox_items WHERE customer_id NOT IN ({keep})")
+            conn.execute(
+                "DELETE FROM outbox_events WHERE item_id NOT IN (SELECT id FROM outbox_items)"
+            )
+            conn.execute(f"DELETE FROM whatsapp_threads WHERE customer_id NOT IN ({keep})")
+            conn.execute(f"DELETE FROM customers WHERE id NOT IN ({keep})")
+            removed["catalog"] = False
+
+    return {**removed, "remaining_orders": remaining}
+
+
 # ── ações ───────────────────────────────────────────────────────────────────
 def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[str, Any]:
     if target == "paid_confirmed":
@@ -581,9 +644,9 @@ def simulate_pix(conn: sqlite3.Connection) -> dict[str, Any]:
         """INSERT INTO mp_transactions
            (id, status, status_detail, amount_cents, fee_cents, net_cents, currency,
             description, external_reference, order_id, payer_email, payment_method,
-            date_created, date_approved, source, raw_hash, synced_at)
+            date_created, date_approved, source, environment, raw_hash, synced_at)
            VALUES (?, 'approved', 'accredited', ?, ?, ?, 'BRL', 'Simulação de Pix', NULL, NULL,
-                   'demo@exemplo.com', 'pix', ?, ?, 'demo', ?, ?)""",
+                   'demo@exemplo.com', 'pix', ?, ?, 'demo', 'demo', ?, ?)""",
         (transaction_id, amount, fee, amount - fee, now, now, transaction_id, now),
     )
     alert = add_alert(
@@ -592,7 +655,19 @@ def simulate_pix(conn: sqlite3.Connection) -> dict[str, Any]:
         ref=transaction_id,
         title="Pix recebido",
         body=f"{cents_to_brl(amount)} · Simulação de Pix · sem vínculo",
-        payload={"transaction_id": transaction_id, "amount_cents": amount, "order_number": None},
+        payload={
+            "transaction_id": transaction_id,
+            "amount_cents": amount,
+            "order_number": None,
+            "description": "Simulação de Pix",
+            "payer_name": None,
+            "payer_document": None,
+            "payer_document_type": None,
+            "payer_email": None,
+            "payer_phone": None,
+            "payer_bank": None,
+            "payer_id": None,
+        },
     )
     return {"ok": True, "transaction_id": transaction_id, "notification": alert}
 
@@ -800,6 +875,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/demo/reset":
                 self._json(200, reset_demo(conn))
                 return
+            if path == "/api/demo/purge":
+                self._json(200, purge_demo(conn))
+                return
             if path == "/api/payment/policy":
                 self._json(200, _set_policy(conn, body))
                 return
@@ -830,6 +908,22 @@ class Handler(BaseHTTPRequestHandler):
                 elif body.get("id"):
                     mark_read(conn, str(body["id"]))
                 self._json(200, {"ok": True, "unread": unread_count(conn)})
+                return
+            if path == "/api/notifications/delete":
+                removed = 0
+                if body.get("all"):
+                    removed = clear_alerts(conn, only_read=bool(body.get("only_read")))
+                elif body.get("id"):
+                    removed = 1 if remove_alert(conn, str(body["id"])) else 0
+                self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "removed": removed,
+                        "unread": unread_count(conn),
+                        "items": list_alerts(conn, limit=30),
+                    },
+                )
                 return
 
             match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge)", path)
@@ -879,6 +973,7 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--db", type=Path, default=None)
     parser.add_argument("--open", action="store_true")
+    parser.add_argument("--purge-demo", action="store_true", help="remove dados de demonstração")
     args = parser.parse_args()
 
     global DB_PATH
@@ -886,6 +981,10 @@ def main() -> int:
         DB_PATH = args.db
     ensure_parent(DB_PATH)
     conn = _conn()
+    if args.purge_demo:
+        print(json.dumps(purge_demo(conn), ensure_ascii=False))
+        conn.close()
+        return 0
     conn.close()
 
     threading.Thread(target=_mp_poll_loop, daemon=True).start()

@@ -38,6 +38,12 @@ class TransactionResult:
     payment_method: str
     date_created_ms: int | None
     date_approved_ms: int | None
+    payer_name: str | None = None
+    payer_document: str | None = None
+    payer_document_type: str | None = None
+    payer_phone: str | None = None
+    payer_id: str | None = None
+    payer_bank: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,7 +212,27 @@ class MercadoPagoClient:
         net = (data.get("transaction_details") or {}).get("net_received_amount")
         amount = data.get("transaction_amount")
         method = (data.get("payment_method") or {}).get("id") or "pix"
-        payer = (data.get("payer") or {}).get("email")
+        payer = data.get("payer") or {}
+        extra = (data.get("additional_info") or {}).get("payer") or {}
+        identification = payer.get("identification") or {}
+
+        name = " ".join(
+            part for part in (payer.get("first_name"), payer.get("last_name")) if part
+        ).strip() or None
+        if not name:
+            name = " ".join(
+                part for part in (extra.get("first_name"), extra.get("last_name")) if part
+            ).strip() or None
+
+        phone = payer.get("phone") or extra.get("phone") or {}
+        area = str(phone.get("area_code") or "").strip()
+        number = str(phone.get("number") or "").strip()
+        phone_text = f"{area}{number}" if number else None
+
+        transaction_data = (data.get("point_of_interaction") or {}).get("transaction_data") or {}
+        bank = transaction_data.get("bank_info") or {}
+        payer_bank = (bank.get("payer") or {}).get("long_name") or bank.get("origin_bank_name")
+
         return TransactionResult(
             provider_payment_id=str(data.get("id")),
             status=str(data.get("status") or "unknown"),
@@ -217,10 +243,16 @@ class MercadoPagoClient:
             currency=str(data.get("currency_id") or "BRL"),
             description=data.get("description"),
             external_reference=data.get("external_reference"),
-            payer_email=payer,
+            payer_email=payer.get("email"),
             payment_method=str(method),
             date_created_ms=_epoch_ms(data.get("date_created")),
             date_approved_ms=_epoch_ms(data.get("date_approved")),
+            payer_name=name,
+            payer_document=str(identification.get("number") or "").strip() or None,
+            payer_document_type=str(identification.get("type") or "").strip() or None,
+            payer_phone=phone_text,
+            payer_id=str(payer.get("id") or "").strip() or None,
+            payer_bank=str(payer_bank).strip() if payer_bank else None,
         )
 
     @staticmethod

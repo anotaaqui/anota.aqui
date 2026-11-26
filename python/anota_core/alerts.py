@@ -96,3 +96,16 @@ def mark_read(conn: sqlite3.Connection, notification_id: str) -> None:
         "UPDATE notifications SET read_at = ? WHERE id = ? AND read_at IS NULL",
         (_now(), notification_id),
     )
+
+
+def remove(conn: sqlite3.Connection, notification_id: str) -> bool:
+    cursor = conn.execute("DELETE FROM notifications WHERE id = ?", (notification_id,))
+    return cursor.rowcount > 0
+
+
+def clear(conn: sqlite3.Connection, *, only_read: bool = False) -> int:
+    if only_read:
+        cursor = conn.execute("DELETE FROM notifications WHERE read_at IS NOT NULL")
+    else:
+        cursor = conn.execute("DELETE FROM notifications")
+    return cursor.rowcount

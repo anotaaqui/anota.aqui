@@ -5,6 +5,26 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.4] - 2026-11-26
+
+### Adicionado
+- Site institucional estático em `site/`, publicado em https://zionfm.github.io/ com página de produto, planos, perguntas, termos de uso e política de privacidade.
+- Separação de **ambiente** (`production`, `test`, `demo`) em `mp_transactions` e `payment_charges` (migração 007), evitando que homologação se misture com dinheiro real.
+- **Dados do pagador** em cada Pix (nome, documento, tipo, telefone, banco de origem e ID no Mercado Pago), exibidos no histórico, no modal e na notificação.
+- Notificações **clicáveis** (abrem o recibo do Pix) com remoção individual e botão **Limpar**.
+- Comando `python -m anota_core.web.server --purge-demo` e endpoint `POST /api/demo/purge` para remover dados simulados sem recriá-los.
+
+### Alterado
+- O painel do Mercado Pago passa a carimbar cada sincronização com o ambiente do token configurado.
+- Notificações existentes são enriquecidas quando o Mercado Pago devolve mais dados do pagador.
+- Nenhum dado de demonstração é criado automaticamente.
+
+### Corrigido
+- Limpeza de demonstração respeita a ordem das chaves estrangeiras ao remover clientes, conversas e catálogo.
+
+### Verificação
+- 63 testes Python, 48 testes TypeScript, schema 8, invariantes mantidos.
+
 ## [0.2.0-dev.3] - 2026-11-26
 
 ### Adicionado

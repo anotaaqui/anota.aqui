@@ -8,6 +8,43 @@ const esc = (value) =>
 const money = (cents) => (Number(cents || 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const count = (value) => Number(value || 0).toLocaleString("pt-BR");
 
+const onlyDigits = (value) => String(value || "").replace(/\D/g, "");
+
+function formatDocument(value) {
+  const d = onlyDigits(value);
+  if (d.length === 11) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+  if (d.length === 14) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+  return String(value || "");
+}
+
+function formatPhone(value) {
+  const d = onlyDigits(value);
+  if (d.length === 13 && d.startsWith("55")) {
+    return `+55 (${d.slice(2, 4)}) ${d.slice(4, 9)}-${d.slice(9)}`;
+  }
+  if (d.length === 11) return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  if (d.length === 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return String(value || "");
+}
+
+function publicEmail(value) {
+  const email = String(value || "").trim();
+  if (!email) return "";
+  const local = email.split("@")[0];
+  if (local && /^x+$/i.test(local)) return "";
+  return email;
+}
+
+function payerLabel(tx) {
+  if (!tx) return "";
+  if (tx.payer_name) return tx.payer_name;
+  if (tx.payer_document) {
+    const kind = tx.payer_document_type || (onlyDigits(tx.payer_document).length === 14 ? "CNPJ" : "CPF");
+    return `${kind} ${formatDocument(tx.payer_document)}`;
+  }
+  return publicEmail(tx.payer_email);
+}
+
 const STATUS = {
   draft: ["Rascunho", "muted"],
   quoted: ["Orçado", "info"],
@@ -114,6 +151,7 @@ const ICONS = {
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 
 function icon(name, size = 18) {
@@ -159,6 +197,7 @@ const state = {
   notifOpen: false,
   notifInit: false,
   pixModalShown: new Set(),
+  pixCopy: "",
 };
 
 function viewFromHash() {
@@ -588,21 +627,32 @@ function mp(data) {
         <input class="input" id="mp-search" placeholder="Buscar descrição, referência ou pagador" value="${esc(state.mpQuery)}" style="max-width:320px;margin-left:auto">
       </div>
     </div>
+    <div class="table-scroll">
     <table class="table" id="mp-table">
-      <thead><tr><th>Data</th><th>Status</th><th>Descrição</th><th>Referência</th><th>Bruto</th><th>Taxa</th><th>Líquido</th><th>Pedido</th></tr></thead>
+      <thead><tr><th>Data</th><th>Status</th><th>Descrição</th><th>Pagador</th><th>Bruto</th><th>Taxa</th><th>Líquido</th><th>Pedido</th></tr></thead>
       <tbody>
-        ${panel.transactions.length ? panel.transactions.map((tx) => `<tr data-linked="${tx.order_id ? "true" : "false"}" data-search="${esc(`${tx.description || ""} ${tx.external_reference || ""} ${tx.payer_email || ""}`.toLowerCase())}">
+        ${panel.transactions.length ? panel.transactions.map((tx) => {
+          const payer = payerLabel(tx);
+          const contact = [tx.payer_bank, publicEmail(tx.payer_email), tx.payer_phone ? formatPhone(tx.payer_phone) : ""].filter(Boolean).join(" · ");
+          return `<tr class="mp-row" data-action="mp-open" data-linked="${tx.order_id ? "true" : "false"}" data-id="${esc(tx.id)}" data-search="${esc(`${tx.description || ""} ${tx.external_reference || ""} ${tx.payer_name || ""} ${tx.payer_document || ""} ${tx.payer_email || ""} ${tx.payer_phone || ""} ${tx.payer_bank || ""}`.toLowerCase())}">
           <td data-label="Data" class="muted-2 nowrap">${when(tx.date_created)}</td>
           <td data-label="Status">${badge(tx.status, "mp")}</td>
-          <td data-label="Descrição">${esc(tx.description || "—")}</td>
-          <td data-label="Referência" class="mono" style="font-size:11px">${esc((tx.external_reference || "—").slice(0, 14))}</td>
+          <td data-label="Descrição">${esc(tx.description || "Pix recebido")}${tx.external_reference ? `<div class="mono muted-2" style="font-size:10.5px">${esc(tx.external_reference.slice(0, 18))}</div>` : ""}</td>
+          <td data-label="Pagador">
+            <div class="payer ${payer ? "" : "payer-empty"}">
+              <strong>${esc(payer || "Não informado")}</strong>
+              <span>${esc(contact || (payer ? "sem contato informado" : "o Mercado Pago não enviou dados"))}</span>
+            </div>
+          </td>
           <td data-label="Bruto" class="num">${money(tx.amount_cents)}</td>
           <td data-label="Taxa" class="num muted">${money(tx.fee_cents)}</td>
           <td data-label="Líquido" class="num">${money(tx.net_cents ?? tx.amount_cents - tx.fee_cents)}</td>
           <td data-label="Pedido">${tx.order_number ? `<a href="#/orders" data-action="open-order" data-id="${tx.order_id}">#${tx.order_number}</a>` : `<span class="badge b-muted">sem vínculo</span>`}</td>
-        </tr>`).join("") : `<tr><td colspan="8"><div class="empty">Nenhuma transação no período.</div></td></tr>`}
+        </tr>`;
+        }).join("") : `<tr><td colspan="8"><div class="empty">Nenhuma transação no período.</div></td></tr>`}
       </tbody>
     </table>
+    </div>
   </div>
 
   <p class="muted-2" style="font-size:11.5px;margin-top:14px">Fonte: conta do Mercado Pago. Transações sem pedido continuam visíveis; o vínculo é opcional e não altera o histórico da plataforma.</p>`;
@@ -790,17 +840,77 @@ function openModal({ title, body, confirmLabel = "Confirmar", cancelLabel = "Can
 
 function openPixModal(notification) {
   const payload = notification.payload || {};
-  const amount = payload.amount_cents != null ? money(payload.amount_cents) : "";
-  const detail = String(notification.body || "").split(" · ").slice(1).join(" · ");
+  const list = state.mpData?.transactions || state.data?.mp?.transactions || [];
+  const tx = list.find((item) => item.id === payload.transaction_id) || null;
+  const amount = payload.amount_cents != null ? money(payload.amount_cents) : tx ? money(tx.amount_cents) : "";
+  const when = notification.created_at || tx?.date_approved || tx?.date_created || null;
+  const link = payload.order_number
+    ? `pedido #${payload.order_number}`
+    : "sem vínculo";
+
+  const name = payload.payer_name || tx?.payer_name || "";
+  const documentType = payload.payer_document_type || tx?.payer_document_type || "";
+  const document = payload.payer_document || tx?.payer_document || "";
+  const email = publicEmail(payload.payer_email || tx?.payer_email);
+  const phone = payload.payer_phone || tx?.payer_phone || "";
+  const bank = payload.payer_bank || tx?.payer_bank || "";
+  const payerId = payload.payer_id || tx?.payer_id || "";
+  const documentLabel = document
+    ? `${documentType || (onlyDigits(document).length === 14 ? "CNPJ" : "CPF")} ${formatDocument(document)}`
+    : "";
+
+  const facts = [
+    ["Nome", name],
+    ["Documento", documentLabel],
+    ["E-mail", email],
+    ["Telefone", phone ? formatPhone(phone) : ""],
+    ["Banco de origem", bank],
+    ["ID no Mercado Pago", payerId],
+  ];
+
+  const payerRows = facts.map(([label, value]) => `
+    <div class="pix-fact ${value ? "" : "is-empty"}">
+      <dt>${esc(label)}</dt>
+      <dd>${esc(value || "Não informado")}</dd>
+    </div>`).join("");
+
+  const moneyRows = [
+    ["Bruto", tx ? money(tx.amount_cents) : amount],
+    ["Taxa", tx ? money(tx.fee_cents) : ""],
+    ["Líquido", tx ? money(tx.net_cents ?? tx.amount_cents - tx.fee_cents) : ""],
+    ["Status", tx ? (MP[tx.status]?.[0] || tx.status) : "aprovado"],
+  ].map(([label, value]) => `
+    <div class="pix-fact ${value ? "" : "is-empty"}">
+      <dt>${esc(label)}</dt>
+      <dd>${esc(value || "—")}</dd>
+    </div>`).join("");
+
+  state.pixCopy = [
+    `Pix ${amount}`,
+    `Quando: ${when ? new Date(when).toLocaleString("pt-BR") : "—"}`,
+    `Vínculo: ${link}`,
+    ...facts.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`),
+    tx ? `Transação: ${tx.id}` : payload.transaction_id ? `Transação: ${payload.transaction_id}` : "",
+  ].filter(Boolean).join("\n");
+
   openModal({
     title: "Pix recebido",
     body: `<div class="pix-receipt">
       <div class="pix-amount">${esc(amount || notification.title)}</div>
-      <div class="pix-detail">${esc(detail || notification.body || "")}</div>
-      <div class="pix-meta">${relative(notification.created_at)}${payload.order_number ? ` · pedido #${payload.order_number}` : " · sem vínculo"}</div>
-      <div class="row" style="margin-top:16px;justify-content:center">
-        <button class="btn sm" data-action="pix-modal-mp">Ver no painel do Mercado Pago</button>
-      </div>
+      <div class="pix-detail">${esc(payload.description || notification.body || "Pix recebido")}</div>
+      <div class="pix-meta">${relative(when)} · ${esc(link)}</div>
+    </div>
+    <section class="pix-block">
+      <div class="pix-block-head"><span>Pagador</span><span class="hint">dados enviados pelo Mercado Pago</span></div>
+      <dl class="pix-facts">${payerRows}</dl>
+    </section>
+    <section class="pix-block">
+      <div class="pix-block-head"><span>Recebimento</span><span class="hint">${esc(payload.transaction_id || tx?.id || "")}</span></div>
+      <dl class="pix-facts">${moneyRows}</dl>
+    </section>
+    <div class="row" style="justify-content:center;margin-top:4px">
+      <button class="btn sm ghost" data-action="pix-copy">Copiar dados</button>
+      <button class="btn sm" data-action="pix-modal-mp">Ver no painel</button>
     </div>`,
     confirmLabel: "Fechar",
     cancelLabel: null,
@@ -888,10 +998,17 @@ function renderNotifications() {
   const unread = state.notifications.filter((item) => !item.read_at).length;
   $("#notif-unread").textContent = unread ? `${unread} não lida(s)` : "tudo lido";
   list.innerHTML = state.notifications.map((item) => `
-    <div class="notif-item ${item.read_at ? "" : "unread"}">
-      <strong>${esc(item.title)}</strong>
-      <p>${esc(item.body)}</p>
-      <time>${relative(item.created_at)}</time>
+    <div class="notif-item ${item.read_at ? "" : "unread"}" data-id="${esc(item.id)}">
+      <button class="notif-main" data-action="notif-open" data-id="${esc(item.id)}">
+        <span class="notif-dot" aria-hidden="true"></span>
+        <span class="notif-text">
+          <strong>${esc(item.title)}</strong>
+          <span class="notif-body">${esc(item.body)}</span>
+          <time>${relative(item.created_at)}</time>
+        </span>
+        ${item.kind === "mp_pix" ? `<span class="notif-go" aria-hidden="true">${icon("arrow", 14)}</span>` : ""}
+      </button>
+      <button class="notif-del" data-action="notif-delete" data-id="${esc(item.id)}" aria-label="Remover notificação" title="Remover">${icon("close", 13)}</button>
     </div>`).join("");
 }
 
@@ -1181,6 +1298,85 @@ document.addEventListener("click", async (event) => {
       }
       break;
 
+    case "notif-open": {
+      const item = state.notifications.find((notification) => notification.id === target.dataset.id);
+      if (!item) break;
+      if (!item.read_at) {
+        try {
+          await api("/api/notifications/read", { id: item.id });
+          item.read_at = Date.now();
+          updateBell(state.notifications.filter((notification) => !notification.read_at).length);
+          renderNotifications();
+        } catch {
+          /* segue com a abertura */
+        }
+      }
+      state.notifOpen = false;
+      $("#notif-panel").hidden = true;
+      if (item.kind === "mp_pix") {
+        if (!state.mpData) await loadMp(state.mpDays);
+        openPixModal(item);
+      } else {
+        toast(`${item.title} · ${item.body}`, "ok");
+      }
+      break;
+    }
+
+    case "notif-delete": {
+      const id = target.dataset.id;
+      try {
+        const result = await api("/api/notifications/delete", { id });
+        state.notifications = result.items || state.notifications.filter((item) => item.id !== id);
+        updateBell(result.unread ?? state.notifications.filter((item) => !item.read_at).length);
+        renderNotifications();
+      } catch (error) {
+        toast(error.message || "Falha ao remover", "bad");
+      }
+      break;
+    }
+
+    case "notif-clear":
+      try {
+        const result = await api("/api/notifications/delete", { all: true });
+        state.notifications = result.items || [];
+        updateBell(result.unread || 0);
+        renderNotifications();
+        toast("Notificações limpas", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao limpar", "bad");
+      }
+      break;
+
+    case "mp-open": {
+      const tx = (state.mpData?.transactions || state.data?.mp?.transactions || []).find((item) => item.id === target.dataset.id);
+      if (!tx) break;
+      openPixModal({
+        title: "Pix recebido",
+        body: tx.description || "Pix recebido",
+        created_at: tx.date_approved || tx.date_created,
+        payload: {
+          transaction_id: tx.id,
+          amount_cents: tx.amount_cents,
+          order_number: tx.order_number,
+          description: tx.description,
+          payer_name: tx.payer_name,
+          payer_document: tx.payer_document,
+          payer_document_type: tx.payer_document_type,
+          payer_email: tx.payer_email,
+          payer_phone: tx.payer_phone,
+          payer_bank: tx.payer_bank,
+          payer_id: tx.payer_id,
+        },
+      });
+      break;
+    }
+
+    case "pix-copy": {
+      const copied = await copyText(state.pixCopy);
+      toast(copied ? "Dados do Pix copiados" : "Não foi possível copiar", copied ? "ok" : "bad");
+      break;
+    }
+
     case "notif-enable":
       if (typeof Notification === "undefined") {
         toast("Este navegador não suporta notificações nativas", "bad");
@@ -1215,6 +1411,26 @@ document.addEventListener("click", async (event) => {
 $("#drawer-overlay").addEventListener("click", closeDrawer);
 $("#modal-overlay").addEventListener("click", (event) => {
   if (event.target === $("#modal-overlay")) closeModal();
+});
+
+document.addEventListener("click", (event) => {
+  if (!state.notifOpen) return;
+  const panel = $("#notif-panel");
+  if (panel.contains(event.target) || event.target.closest('[data-action="notifications"]')) return;
+  state.notifOpen = false;
+  panel.hidden = true;
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (!$("#modal-overlay").hidden) {
+    closeModal();
+    return;
+  }
+  if (state.notifOpen) {
+    state.notifOpen = false;
+    $("#notif-panel").hidden = true;
+  }
 });
 
 document.addEventListener("keydown", (event) => {

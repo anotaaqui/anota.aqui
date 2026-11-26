@@ -2,6 +2,8 @@
 
 Despachante de pedidos local-first para restaurantes: pedido → pagamento confirmado → cozinha → status, com WhatsApp **assistido** (o sistema prepara, o humano envia).
 
+Site: https://zionfm.github.io/
+
 ## O que este repositório é
 
 Um produto que roda na ponta, sem nuvem no caminho crítico:
@@ -33,6 +35,7 @@ spikes/          provas de viabilidade (impressão RAW, composição)
 tools/           verificadores (invariantes)
 skills/          skills persistidas do OpenCode
 scripts/         scripts operacionais gerados/versionados
+site/            site institucional estático (GitHub Pages)
 ```
 
 ## Documentação

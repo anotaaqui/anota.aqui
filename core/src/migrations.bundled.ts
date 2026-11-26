@@ -31,5 +31,15 @@ export const BUNDLED_MIGRATIONS: Migration[] = [
     "version": 6,
     "file": "006_pix_modal.sql",
     "sql": "-- 006_pix_modal.sql — aviso bloqueante ao receber Pix\n\nBEGIN;\n\nALTER TABLE payment_settings\n  ADD COLUMN pix_modal INTEGER NOT NULL DEFAULT 1\n  CHECK (pix_modal IN (0, 1));\n\nINSERT INTO schema_migrations (version, applied_at)\nVALUES (6, CAST(strftime('%s', 'now') AS INTEGER) * 1000);\n\nCOMMIT;\n"
+  },
+  {
+    "version": 7,
+    "file": "007_mp_environment.sql",
+    "sql": "-- 007_mp_environment.sql — separa transações e cobranças de teste das de produção\n\nBEGIN;\n\nALTER TABLE mp_transactions\n  ADD COLUMN environment TEXT NOT NULL DEFAULT 'production'\n  CHECK (environment IN ('production', 'test', 'demo'));\n\nUPDATE mp_transactions SET environment = 'demo' WHERE source = 'demo';\n\nALTER TABLE payment_charges\n  ADD COLUMN environment TEXT NOT NULL DEFAULT 'production'\n  CHECK (environment IN ('production', 'test'));\n\nINSERT INTO schema_migrations (version, applied_at)\nVALUES (7, CAST(strftime('%s', 'now') AS INTEGER) * 1000);\n\nCOMMIT;\n"
+  },
+  {
+    "version": 8,
+    "file": "008_payer.sql",
+    "sql": "-- 008_payer.sql — dados do pagador disponíveis na API do Mercado Pago\n\nBEGIN;\n\nALTER TABLE mp_transactions ADD COLUMN payer_name TEXT;\nALTER TABLE mp_transactions ADD COLUMN payer_document TEXT;\nALTER TABLE mp_transactions ADD COLUMN payer_document_type TEXT;\nALTER TABLE mp_transactions ADD COLUMN payer_phone TEXT;\nALTER TABLE mp_transactions ADD COLUMN payer_id TEXT;\nALTER TABLE mp_transactions ADD COLUMN payer_bank TEXT;\n\nINSERT INTO schema_migrations (version, applied_at)\nVALUES (8, CAST(strftime('%s', 'now') AS INTEGER) * 1000);\n\nCOMMIT;\n"
   }
 ];

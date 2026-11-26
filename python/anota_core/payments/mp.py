@@ -7,6 +7,7 @@ O vínculo com um pedido é opcional (external_reference = orders.id).
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import time
 from datetime import datetime, timedelta
@@ -31,7 +32,7 @@ def _parse_date(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000).strftime("%Y-%m-%d")
 
 
-def _upsert(conn: sqlite3.Connection, tx: TransactionResult) -> None:
+def _upsert(conn: sqlite3.Connection, tx: TransactionResult, environment: str) -> None:
     order = None
     if tx.external_reference:
         order = conn.execute(
@@ -44,8 +45,10 @@ def _upsert(conn: sqlite3.Connection, tx: TransactionResult) -> None:
         INSERT INTO mp_transactions
           (id, status, status_detail, amount_cents, fee_cents, net_cents, currency,
            description, external_reference, order_id, payer_email, payment_method,
-           date_created, date_approved, source, raw_hash, synced_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mercadopago', ?, ?)
+           date_created, date_approved, source, environment, raw_hash, synced_at,
+           payer_name, payer_document, payer_document_type, payer_phone, payer_id, payer_bank)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'mercadopago', ?, ?, ?,
+                ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           status = excluded.status,
           status_detail = excluded.status_detail,
@@ -60,8 +63,15 @@ def _upsert(conn: sqlite3.Connection, tx: TransactionResult) -> None:
           payment_method = excluded.payment_method,
           date_created = excluded.date_created,
           date_approved = excluded.date_approved,
+          environment = excluded.environment,
           raw_hash = excluded.raw_hash,
-          synced_at = excluded.synced_at
+          synced_at = excluded.synced_at,
+          payer_name = COALESCE(excluded.payer_name, mp_transactions.payer_name),
+          payer_document = COALESCE(excluded.payer_document, mp_transactions.payer_document),
+          payer_document_type = COALESCE(excluded.payer_document_type, mp_transactions.payer_document_type),
+          payer_phone = COALESCE(excluded.payer_phone, mp_transactions.payer_phone),
+          payer_id = COALESCE(excluded.payer_id, mp_transactions.payer_id),
+          payer_bank = COALESCE(excluded.payer_bank, mp_transactions.payer_bank)
         """,
         (
             tx.provider_payment_id,
@@ -78,8 +88,15 @@ def _upsert(conn: sqlite3.Connection, tx: TransactionResult) -> None:
             tx.payment_method,
             tx.date_created_ms,
             tx.date_approved_ms,
+            environment,
             hashlib.sha256(payload.encode()).hexdigest(),
             _now(),
+            tx.payer_name,
+            tx.payer_document,
+            tx.payer_document_type,
+            tx.payer_phone,
+            tx.payer_id,
+            tx.payer_bank,
         ),
     )
 
@@ -92,6 +109,8 @@ def sync(
     notify_since: int | None = None,
 ) -> dict[str, Any]:
     days = max(1, min(days, MAX_DAYS))
+    policy = snapshot(conn)
+    environment = "test" if policy["mp_sandbox"] else "production"
     token = get_mercadopago_token(conn)
     sdk = client or MercadoPagoClient(token)
 
@@ -125,7 +144,9 @@ def sync(
                     "SELECT status FROM mp_transactions WHERE id = ?",
                     (item.provider_payment_id,),
                 ).fetchone()
-                _upsert(conn, item)
+                _upsert(conn, item, environment)
+                if item.status == "approved":
+                    _refresh_pix_alert(conn, item)
                 synced += 1
 
                 became_approved = item.status == "approved" and (
@@ -156,26 +177,90 @@ def sync(
     return {"synced": synced, "total": total, "notified": notified, "last_sync_at": _now()}
 
 
+def _format_document(number: str | None) -> str | None:
+    digits = "".join(ch for ch in (number or "") if ch.isdigit())
+    if len(digits) == 11:
+        return f"{digits[:3]}.{digits[3:6]}.{digits[6:9]}-{digits[9:]}"
+    if len(digits) == 14:
+        return f"{digits[:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:]}"
+    return number or None
+
+
+def _public_email(email: str | None) -> str | None:
+    value = (email or "").strip()
+    if not value:
+        return None
+    local = value.split("@", 1)[0]
+    if local and set(local.upper()) <= {"X"}:
+        return None
+    return value
+
+
+def _payer_label(item: TransactionResult) -> str | None:
+    if item.payer_name:
+        return item.payer_name
+    document = _format_document(item.payer_document)
+    if document:
+        return f"{item.payer_document_type or 'Documento'} {document}"
+    return _public_email(item.payer_email)
+
+
 def _notify_pix(conn: sqlite3.Connection, item: TransactionResult) -> dict[str, Any] | None:
-    linked = conn.execute(
-        """SELECT o.number FROM mp_transactions t
-           JOIN orders o ON o.id = t.order_id
-           WHERE t.id = ?""",
-        (item.provider_payment_id,),
-    ).fetchone()
-    body = f"{cents_to_brl(item.amount_cents)} · {item.description or 'Pix recebido'}"
-    body += f" · pedido #{linked['number']}" if linked else " · sem vínculo"
+    body, payload = _pix_message(conn, item)
     return add_alert(
         conn,
         kind="mp_pix",
         ref=item.provider_payment_id,
         title="Pix recebido",
         body=body,
-        payload={
-            "transaction_id": item.provider_payment_id,
-            "amount_cents": item.amount_cents,
-            "order_number": linked["number"] if linked else None,
-        },
+        payload=payload,
+    )
+
+
+def _pix_message(conn: sqlite3.Connection, item: TransactionResult) -> tuple[str, dict[str, Any]]:
+    linked = conn.execute(
+        """SELECT o.number FROM mp_transactions t
+           JOIN orders o ON o.id = t.order_id
+           WHERE t.id = ?""",
+        (item.provider_payment_id,),
+    ).fetchone()
+    who = _payer_label(item) or "Pagador não identificado"
+    body = f"{cents_to_brl(item.amount_cents)} · {who}"
+    body += f" · pedido #{linked['number']}" if linked else " · sem vínculo"
+    payload = {
+        "transaction_id": item.provider_payment_id,
+        "amount_cents": item.amount_cents,
+        "order_number": linked["number"] if linked else None,
+        "description": item.description,
+        "payer_name": item.payer_name,
+        "payer_document": _format_document(item.payer_document),
+        "payer_document_type": item.payer_document_type,
+        "payer_email": _public_email(item.payer_email),
+        "payer_phone": item.payer_phone,
+        "payer_bank": item.payer_bank,
+        "payer_id": item.payer_id,
+    }
+    return body, payload
+
+
+def _refresh_pix_alert(conn: sqlite3.Connection, item: TransactionResult) -> None:
+    """Atualiza uma notificação existente quando o Mercado Pago enriquece os dados."""
+    row = conn.execute(
+        "SELECT id, body, payload_json FROM notifications WHERE kind = 'mp_pix' AND ref = ?",
+        (item.provider_payment_id,),
+    ).fetchone()
+    if row is None:
+        return
+    try:
+        current = json.loads(row["payload_json"] or "{}")
+    except json.JSONDecodeError:
+        current = {}
+    body, payload = _pix_message(conn, item)
+    if current == payload and row["body"] == body:
+        return
+    conn.execute(
+        "UPDATE notifications SET body = ?, payload_json = ? WHERE id = ?",
+        (body, json.dumps(payload, ensure_ascii=False), row["id"]),
     )
 
 
@@ -326,8 +411,8 @@ def seed_demo_transactions(conn: sqlite3.Connection) -> int:
             INSERT INTO mp_transactions
               (id, status, status_detail, amount_cents, fee_cents, net_cents, currency,
                description, external_reference, order_id, payer_email, payment_method,
-               date_created, date_approved, source, raw_hash, synced_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'BRL', ?, ?, ?, ?, 'pix', ?, ?, 'demo', ?, ?)
+               date_created, date_approved, source, environment, raw_hash, synced_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'BRL', ?, ?, ?, ?, 'pix', ?, ?, 'demo', 'demo', ?, ?)
             """,
             (
                 payment_id,
