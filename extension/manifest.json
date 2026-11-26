@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "anota.aqui",
+  "version": "0.1.0",
+  "description": "Console e ponte do anota.aqui: prepara mensagens no WhatsApp e nunca envia.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "anota-aqui@local",
+      "strict_min_version": "128.0"
+    }
+  },
+  "permissions": [
+    "scripting",
+    "tabs",
+    "storage",
+    "clipboardWrite",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "https://web.whatsapp.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": ["src/background.js"],
+    "type": "module"
+  },
+  "action": {
+    "default_title": "anota.aqui"
+  },
+  "options_ui": {
+    "page": "src/console/index.html",
+    "open_in_tab": true
+  }
+}

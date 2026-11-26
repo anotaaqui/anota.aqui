@@ -5,15 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
-### Adicionado
-- Fundação do repositório: convenções, ADRs, arquitetura e roadmap.
-- DDL inicial do SQLite (catálogo, pedidos, cozinha, caixa de saída, impressão, auditoria).
-- Contratos das tools MCP da caixa de saída e do WhatsApp.
-- Spike de impressão ESC/POS: renderizador com preview de 48 colunas, auto-teste e envio RAW via spooler.
-- Spike de composição: módulo `compose-core`/`compose-dom` e fixture auto-testável no navegador.
-- Verificador de invariantes (`tools/check-invariants.py`): garante ausência de caminho de envio e de permissões excessivas.
-
 ## [0.1.0-dev.1] - 2026-11-26
 
 ### Adicionado
-- Bootstrap: `README`, `VERSION`, `CHANGELOG`, `.gitignore`, `.gitattributes`.
+- Fundação do repositório: convenções, arquitetura, roadmap e 8 ADRs.
+- Modelo de dados SQLite em 32 tabelas STRICT, com 6 temas semeados e eventos append-only.
+- Contratos das 8 tools MCP da caixa de saída e do WhatsApp — nenhuma com verbo de envio.
+- Spike de impressão ESC/POS: preview de 48 colunas, CP850 com fallback, roteamento por setor, auto-teste e envio RAW via `winspool`.
+- Spike de composição: `compose-core`/`compose-dom` com guardas, fixture auto-testável e validação no navegador (12/12).
+- Extensão Firefox MV3 com permissões mínimas (`https://web.whatsapp.com/*` apenas).
+- Gates: `tools/validate.py` (schema + contratos) e `tools/check-invariants.py` (sem envio, sem leitura de clipboard, manifesto mínimo).
+

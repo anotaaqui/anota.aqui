@@ -5,10 +5,10 @@
 - [x] Fundação do repositório e versionamento
 - [x] DDL inicial + contratos MCP da caixa de saída
 - [x] Spike: renderizador ESC/POS + preview 48 colunas + auto-teste
-- [x] Spike: envio RAW via spooler do Windows (dry-run e impressora real)
-- [x] Spike: composição no campo (fixture auto-testável)
+- [x] Spike: envio RAW via spooler (dry-run validado; hardware pendente)
+- [x] Spike: composição no campo (fixture 12/12 em Chromium)
 - [x] Verificador do invariante "nunca envia"
-- [ ] Validar composição no WhatsApp Web real (exige sessão logada do usuário)
+- [ ] Validar composição no Firefox e no WhatsApp Web real (exige sessão logada)
 - [ ] Validar RAW em impressora térmica física (Elgin/Epson/Bematech)
 - [ ] Medir taxa de acerto da detecção de "enviada"
 

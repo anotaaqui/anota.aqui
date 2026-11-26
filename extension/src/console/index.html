@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>anota.aqui</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font-family: ui-sans-serif, system-ui, sans-serif; margin: 0; padding: 32px; }
+      header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+      h1 { font-size: 20px; margin: 0; }
+      .badge { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .6; }
+      p.sub { margin: 0 0 24px; opacity: .65; font-size: 13px; }
+      .banner { border: 1px solid #f59e0b; background: rgba(245, 158, 11, .08); padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 24px; }
+      .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); max-width: 860px; }
+      .card { border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; }
+      .card h2 { font-size: 13px; margin: 0 0 6px; }
+      .count { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .sla { font-size: 11px; opacity: .6; margin-top: 4px; }
+      footer { margin-top: 28px; font-size: 12px; opacity: .55; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>anota.aqui</h1>
+      <span class="badge">console do operador</span>
+    </header>
+    <p class="sub">Caixa de saída por tema. O sistema prepara; o envio é sempre humano.</p>
+
+    <div class="banner">
+      F0 — esqueleto. A fila real é ligada ao <code>anota-core</code> na fase F2.
+    </div>
+
+    <div class="grid">
+      <div class="card"><h2>Pedido</h2><div class="count">0</div><div class="sla">SLA 3 min</div></div>
+      <div class="card"><h2>Pagamento</h2><div class="count">0</div><div class="sla">SLA 5 min</div></div>
+      <div class="card"><h2>Produção</h2><div class="count">0</div><div class="sla">SLA 1 min</div></div>
+      <div class="card"><h2>Entrega</h2><div class="count">0</div><div class="sla">SLA 2 min</div></div>
+      <div class="card"><h2>Suporte</h2><div class="count">0</div><div class="sla">SLA 10 min</div></div>
+      <div class="card"><h2>Pós-venda</h2><div class="count">0</div><div class="sla">SLA 24 h</div></div>
+    </div>
+
+    <footer>Nenhuma mensagem é enviada pelo sistema. Ver ADR 0001.</footer>
+  </body>
+</html>
