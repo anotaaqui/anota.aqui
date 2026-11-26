@@ -3,6 +3,7 @@ import time
 import pytest
 
 from anota_core.db import make_test_db
+from anota_core.kitchen import settings as kitchen
 from anota_core.orders import address as order_address
 from anota_core.orders import address_intent
 from anota_core.orders.address_parse import parse_address
@@ -120,6 +121,21 @@ def test_captura_endereco_com_pedido_em_producao() -> None:
     saved = order_address.address_for_order(conn, order["id"])
     assert saved["street"] == "Rua das Palmeiras"
     assert saved["number"] == "45"
+    conn.close()
+
+
+def test_mensagem_de_endereco_configuravel() -> None:
+    conn = make_test_db()
+    message = order_address.request_message(conn)
+    assert "ponto de referência" in message
+    assert "É para subir?" in message
+
+    kitchen.set_request_reference(conn, False)
+    kitchen.set_request_access(conn, False)
+    message = order_address.request_message(conn)
+    assert "ponto de referência" not in message
+    assert "É para subir?" not in message
+    assert "rua, número, bairro e cidade" in message
     conn.close()
 
 

@@ -111,6 +111,52 @@ def test_sugestao_respeita_pagamento_na_entrega_e_mostra_total(monkeypatch) -> N
     conn.close()
 
 
+def test_pedido_fechado_nao_repete_total(monkeypatch) -> None:
+    conn = make_test_db()
+    settings = ai_settings.update(
+        conn,
+        enabled=True,
+        model="deepseek-chat",
+        base_url="https://api.deepseek.com",
+        api_key="sk-test-1234567890",
+    )
+
+    def fake_post(base_url, api_key, payload, timeout=45):
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "should_reply": True,
+                                "contact_kind": "customer",
+                                "body": "Como prefere pagar?",
+                                "items": [],
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(deepseek, "_post", fake_post)
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test-1234567890",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "chegou?"}],
+        payment_mode="mercadopago",
+        pix_key="21973653325",
+        order={
+            "status": "delivered",
+            "forma_pagamento": "cash",
+            "total": "R$ 10,00",
+        },
+    )
+    assert "R$ 10,00" not in result["body"]
+    conn.close()
+
+
 def test_classificacao_json(monkeypatch) -> None:
     conn = make_test_db()
     settings = ai_settings.update(

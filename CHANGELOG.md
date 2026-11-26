@@ -5,6 +5,29 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.41] - 2026-11-26
+
+### Adicionado
+- Roteiro de **entrega humanizada configurável**: pedir ponto de referência e perguntar se é para subir (andar/apto, elevador, escada).
+- Opções em Ajustes > Cozinha e entrega para ligar/desligar cada pergunta.
+- A mensagem automática de endereço e a LLM seguem a configuração escolhida.
+
+### Verificação
+- 168 testes Python, build do console e invariantes verdes.
+
+## [0.2.0-dev.40] - 2026-11-26
+
+### Adicionado
+- **Tempo estimado de entrega** padrão de 50 minutos, configurável em Ajustes.
+- A LLM recebe tempo estimado, tempo decorrido, tempo restante e previsão; responde o prazo quando o cliente pergunta durante a espera.
+- O contexto do pedido usa a confirmação do pedido como início da contagem.
+
+### Corrigido
+- A LLM e o modo heurístico não repetem o valor do pedido em toda resposta depois que ele é entregue, retirado, cancelado ou estornado.
+
+### Verificação
+- 167 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.39] - 2026-11-26
 
 ### Adicionado

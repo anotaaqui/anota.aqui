@@ -56,6 +56,7 @@ from ..orders import ai as orders_ai
 from ..orders import delivery as order_delivery
 from ..orders import payment_intent as order_payment_intent
 from ..orders import refunds as order_refunds
+from ..orders import timing as order_timing
 from ..orders.adjust import OrderAdjustError
 from ..orders.ai import OrderAIError
 from ..orders.delivery import DeliveryPaymentError
@@ -369,8 +370,13 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
             discount = meta
             break
     address = order_address.address_for_order(conn, row["id"])
+    timing = order_timing.delivery_estimate(conn, row["id"])
     return {
         "status": row["status"],
+        "tempo_estimado_minutos": timing["estimate_minutes"] if timing else None,
+        "tempo_decorrido_minutos": timing["elapsed_minutes"] if timing else None,
+        "tempo_restante_minutos": timing["remaining_minutes"] if timing else None,
+        "previsao_entrega": timing["label"] if timing else None,
         "endereco": address,
         "endereco_formatado": order_address.format_address(address, separator=", ")
         if address
@@ -1516,6 +1522,18 @@ class Handler(BaseHTTPRequestHandler):
                     kitchen_settings.set_delivery_tolerance_minutes(
                         conn, int(body.get("delivery_tolerance_minutes"))
                     )
+                if body.get("delivery_estimate_minutes") is not None:
+                    kitchen_settings.set_delivery_estimate_minutes(
+                        conn, int(body.get("delivery_estimate_minutes"))
+                    )
+                if body.get("request_reference") is not None:
+                    kitchen_settings.set_request_reference(
+                        conn, bool(body.get("request_reference"))
+                    )
+                if body.get("request_access") is not None:
+                    kitchen_settings.set_request_access(
+                        conn, bool(body.get("request_access"))
+                    )
                 self._json(
                     200,
                     {"ok": True, "kitchen": kitchen_settings.snapshot(conn)},
@@ -1702,6 +1720,8 @@ class Handler(BaseHTTPRequestHandler):
                     payment_mode=payment["mode"],
                     pix_key=payment["pix_key"],
                     order=_order_context(conn, customer["id"]),
+                    request_reference=kitchen_settings.get_request_reference(conn),
+                    request_access=kitchen_settings.get_request_access(conn),
                 )
                 items = _resolve_items(conn, result.get("items") or [])
                 self._json(

@@ -18,8 +18,10 @@ from ..ai import deepseek as ai_deepseek
 from ..ai import settings as ai_settings
 from ..catalog.context import menu_context
 from ..db import open_db
+from ..kitchen import settings as kitchen_settings
 from ..money import cents_to_brl
-from ..orders.address import address_for_order
+from ..orders.address import address_for_order, request_message
+from ..orders.timing import delivery_estimate
 from ..outbox import repo as outbox
 from ..payments.settings import snapshot as payment_snapshot
 from ..paths import resolve_db_path
@@ -180,11 +182,11 @@ def _payment_text(conn: sqlite3.Connection, customer_id: str) -> str:
     payment = payment_snapshot(conn)
     if order is None:
         return "Me diga o valor ou o item que você quer pagar."
+    if order["status"] in ("delivered", "picked_up", "canceled", "refunded"):
+        return "O pagamento deste pedido já foi finalizado."
     total = cents_to_brl(int(order["total_cents"]))
     address_note = (
-        ""
-        if order.get("address_id")
-        else "\nPara a entrega, me informe rua, número, bairro, cidade, ponto de referência e se é para subir (andar/apto, elevador ou escada)."
+        "" if order.get("address_id") else f"\n{request_message(conn)}"
     )
     if order["payment_method"] in ("cash", "card"):
         method = "dinheiro ou cartão" if order["payment_method"] == "cash" else "cartão"
@@ -218,15 +220,17 @@ def heuristic_reply(
     if kind == "thanks":
         return "De nada! Chega rapidinho."
     if kind in ("order", "question") and order is not None:
-        total = cents_to_brl(int(order["total_cents"]))
         status = STATUS_LABELS.get(order["status"], order["status"])
+        if order["status"] in ("delivered", "picked_up", "canceled", "refunded"):
+            return f"Seu pedido está {status}. Se precisar de algo, me chama."
+        total = cents_to_brl(int(order["total_cents"]))
         address_note = (
-            ""
-            if order.get("address_id")
-            else " Para a entrega, me informe rua, número, bairro, cidade, ponto de referência e se é para subir."
+            "" if order.get("address_id") else f" {request_message(conn)}"
         )
         if kind == "question":
-            return f"Seu pedido está {status}. Total: {total}. Chega rapidinho.{address_note}"
+            timing = delivery_estimate(conn, order["id"])
+            forecast = f" {timing['label']}" if timing else " Chega rapidinho."
+            return f"Seu pedido está {status}. Total: {total}.{forecast}{address_note}"
         return (
             f"Anotei seu pedido. Total: {total}. "
             f"Como prefere pagar: Pix ou ao entregador?{address_note}"
@@ -245,8 +249,13 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
            FROM order_items WHERE order_id = ? ORDER BY created_at""",
         (order["id"],),
     ).fetchall()
+    timing = delivery_estimate(conn, order["id"])
     return {
         "status": order["status"],
+        "tempo_estimado_minutos": timing["estimate_minutes"] if timing else None,
+        "tempo_decorrido_minutos": timing["elapsed_minutes"] if timing else None,
+        "tempo_restante_minutos": timing["remaining_minutes"] if timing else None,
+        "previsao_entrega": timing["label"] if timing else None,
         "itens": [
             {
                 "nome": item["name_snapshot"],
@@ -290,6 +299,8 @@ def _llm_reply(
         payment_mode=payment["mode"],
         pix_key=payment["pix_key"],
         order=_order_context(conn, customer["id"]),
+        request_reference=kitchen_settings.get_request_reference(conn),
+        request_access=kitchen_settings.get_request_access(conn),
     )
     if not result.get("should_reply"):
         return None

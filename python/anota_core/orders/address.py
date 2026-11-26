@@ -8,6 +8,7 @@ from typing import Any
 
 from ..db import transaction
 from ..ids import uuid7
+from ..kitchen import settings as kitchen_settings
 from ..outbox import repo as outbox
 from .repo import get_order
 
@@ -217,6 +218,19 @@ def set_address(
     return stored
 
 
+def request_message(conn: sqlite3.Connection) -> str:
+    parts = [
+        "Para a entrega, me confirme o endereço completo: rua, número, bairro e cidade."
+    ]
+    if kitchen_settings.get_request_reference(conn):
+        parts.append("Inclua um ponto de referência.")
+    if kitchen_settings.get_request_access(conn):
+        parts.append(
+            "É para subir? Se sim, informe o andar/apto e se tem elevador."
+        )
+    return " ".join(parts)
+
+
 def request_address(
     conn: sqlite3.Connection, order_id: str, *, actor_ref: str = "system"
 ) -> dict[str, Any] | None:
@@ -234,10 +248,7 @@ def request_address(
         theme="pedido",
         customer_id=order["customer_id"],
         order_id=order_id,
-        body=(
-            "Para a entrega, me confirme o endereço completo com ponto de referência. "
-            "É para subir? Se sim, informe o andar/apto e se tem elevador."
-        ),
+        body=request_message(conn),
         event_key="address_request",
         actor=actor_ref,
     )

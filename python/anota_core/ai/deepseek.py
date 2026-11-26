@@ -182,8 +182,16 @@ Regras de pagamento:
   total com desconto antes de falar de pagamento. Exemplo: "Seu pedido era
   R$ 65,90; com o desconto de cliente fiel ficou R$ 10,00."
 - Se o pedido for de entrega e "pedido_atual.endereco" estiver vazio, peça
-  rua, número, bairro, cidade, ponto de referência e se é para subir (andar/apto,
-  elevador ou escada) antes de confirmar a entrega.
+  rua, número, bairro e cidade. Se "entrega_humanizada.pedir_referencia" for
+  true, peça também um ponto de referência. Se "perguntar_subida" for true,
+  pergunte se é para subir (andar/apto, elevador ou escada).
+- O JSON traz "pedido_atual.tempo_estimado_minutos",
+  "tempo_decorrido_minutos", "tempo_restante_minutos" e "previsao_entrega".
+  Se o cliente perguntar quanto tempo falta, use SOMENTE esses valores.
+  Nunca invente prazo. Se o pedido estiver entregue, diga que já foi entregue.
+- Não repita o valor do pedido em todas as respostas. Com o pedido fechado
+  (entregue, retirado, cancelado ou estornado), só informe o valor se o cliente
+  pedir.
 Regras gerais:
 - no máximo 8 linhas curtas, sem parede de texto;
 - não cite número do pedido na mensagem ao cliente;
@@ -237,6 +245,8 @@ def suggest_reply(
     payment_mode: str = "manual",
     pix_key: str = "",
     order: dict[str, Any] | None = None,
+    request_reference: bool = True,
+    request_access: bool = True,
     timeout: int = 45,
 ) -> dict[str, Any]:
     transcript = []
@@ -254,6 +264,10 @@ def suggest_reply(
         "modo_pagamento": payment_mode,
         "chave_pix": pix_key,
         "pedido_atual": order or {},
+        "entrega_humanizada": {
+            "pedir_referencia": request_reference,
+            "perguntar_subida": request_access,
+        },
         "formas_pagamento": {
             "pix": pix_key,
             "pix_automatico": payment_mode == "mercadopago",
@@ -348,7 +362,9 @@ def suggest_reply(
                 )
             if delivery and "entregador" not in body.lower():
                 body = f"{body}\nTambém pode pagar em dinheiro ou cartão ao entregador.".strip()
-        body = _with_order_total(body, str((order or {}).get("total") or ""))
+        order_status = str((order or {}).get("status") or "")
+        if order_status not in ("delivered", "picked_up", "canceled", "refunded"):
+            body = _with_order_total(body, str((order or {}).get("total") or ""))
         body = body[:1200]
 
     return {

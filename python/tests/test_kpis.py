@@ -3,6 +3,8 @@ import time
 from anota_core.analytics import kpis
 from anota_core.db import make_test_db
 from anota_core.ids import uuid7
+from anota_core.kitchen import settings as kitchen
+from anota_core.orders import timing
 from anota_core.orders.repo import create_order
 from anota_core.outbox.repo import ensure_customer
 
@@ -74,6 +76,44 @@ def setup():
         )
     conn.commit()
     return conn
+
+
+def test_estimativa_de_entrega_desde_a_confirmacao() -> None:
+    conn = make_test_db()
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Joao")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 2000, "qty": 1}],
+    )
+    now = int(time.time() * 1000)
+    conn.execute(
+        "UPDATE orders SET status = 'in_production' WHERE id = ?", (order["id"],)
+    )
+    conn.execute(
+        """INSERT INTO order_events
+           (id, order_id, from_status, to_status, actor, actor_ref, run_id, ts)
+           VALUES (?, ?, NULL, 'paid_confirmed', 'system', 'teste', NULL, ?)""",
+        (uuid7(now), order["id"], now - 20 * 60_000),
+    )
+    estimate = timing.delivery_estimate(conn, order["id"])
+    assert estimate is not None
+    assert estimate["estimate_minutes"] == 50
+    assert 29 <= estimate["remaining_minutes"] <= 31
+    assert estimate["closed"] is False
+
+    kitchen.set_delivery_estimate_minutes(conn, 70)
+    estimate = timing.delivery_estimate(conn, order["id"])
+    assert 49 <= estimate["remaining_minutes"] <= 51
+
+    conn.execute(
+        "UPDATE orders SET status = 'delivered' WHERE id = ?", (order["id"],)
+    )
+    estimate = timing.delivery_estimate(conn, order["id"])
+    assert estimate["closed"] is True
+    assert estimate["remaining_minutes"] == 0
+    conn.close()
 
 
 def test_kpis_do_setor() -> None:

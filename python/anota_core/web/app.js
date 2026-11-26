@@ -2362,12 +2362,24 @@ function settings(data) {
       <div class="form-grid">
         <label class="field"><span>Tolerância da cozinha (min)</span><input class="input" id="kitchen-tolerance" type="number" min="5" max="120" value="${data.kitchen?.tolerance_minutes || 25}"></label>
         <label class="field"><span>Tolerância da entrega (min)</span><input class="input" id="delivery-tolerance" type="number" min="5" max="240" value="${data.kitchen?.delivery_tolerance_minutes || 30}"></label>
+        <label class="field"><span>Tempo estimado de entrega (min)</span><input class="input" id="delivery-estimate" type="number" min="10" max="180" value="${data.kitchen?.delivery_estimate_minutes || 50}"></label>
       </div>
+      <div class="section-label" style="margin-top:14px">Entrega humanizada</div>
+      <label class="switch">
+        <input type="checkbox" id="delivery-reference" ${data.kitchen?.request_reference !== false ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Pedir ponto de referência</span>
+      </label>
+      <label class="switch" style="margin-top:8px">
+        <input type="checkbox" id="delivery-access" ${data.kitchen?.request_access !== false ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Perguntar se é para subir (andar/apto, elevador, escada)</span>
+      </label>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" data-action="kitchen-save">Salvar tempos</button>
         <span class="hint muted-2">Acima do tempo, o cartão fica vermelho e o alerta toca.</span>
       </div>
-      <div class="help">O som dos alertas é ligado/desligado na tela Cozinha.</div>
+      <div class="help">O som dos alertas é ligado/desligado na tela Cozinha. O tempo estimado é usado pela LLM para responder o prazo ao cliente.</div>
     </div>
   </div>
 
@@ -4132,10 +4144,16 @@ document.addEventListener("click", async (event) => {
     case "kitchen-save": {
       const tolerance = parseInt(($("#kitchen-tolerance") || {}).value, 10) || 25;
       const delivery = parseInt(($("#delivery-tolerance") || {}).value, 10) || 30;
+      const estimate = parseInt(($("#delivery-estimate") || {}).value, 10) || 50;
+      const requestReference = Boolean(($("#delivery-reference") || {}).checked);
+      const requestAccess = Boolean(($("#delivery-access") || {}).checked);
       await run(
         () => api("/api/kitchen/config", {
           tolerance_minutes: tolerance,
           delivery_tolerance_minutes: delivery,
+          delivery_estimate_minutes: estimate,
+          request_reference: requestReference,
+          request_access: requestAccess,
         }),
         "Tempos da cozinha salvos",
       );
