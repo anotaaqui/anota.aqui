@@ -112,6 +112,27 @@ def test_desconto_com_motivo_do_operador_e_preservado() -> None:
     assert info["total_cents"] == 700
 
 
+def test_correcao_forcada_reutiliza_a_mesma_mensagem() -> None:
+    conn, order = setup()
+    first = correction.correct_order(conn, order["id"], notify=True)
+    assert first["message_id"] is not None
+    conn.execute(
+        "UPDATE outbox_items SET status = 'sent', sent_at = ? WHERE id = ?",
+        (int(time.time() * 1000), first["message_id"]),
+    )
+    second = correction.correct_order(conn, order["id"], notify=True, force=True)
+    assert second["changed"] is False
+    assert second["message_id"] == first["message_id"]
+    row = conn.execute(
+        "SELECT status, body FROM outbox_items WHERE id = ?",
+        (first["message_id"],),
+    ).fetchone()
+    assert row["status"] == "queued"
+    assert "R$ 22,00" in row["body"]
+    assert "desconto" not in row["body"].lower()
+    conn.close()
+
+
 def test_correcao_tem_texto_de_desculpa_sem_llm() -> None:
     conn, order = setup()
     info = correction.inspect_order(conn, order["id"])

@@ -1983,7 +1983,10 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, {"ok": True, "job": printing.reprint(conn, order_id)})
                 elif action == "correct":
                     result = order_correction.correct_order(
-                        conn, order_id, notify=bool(body.get("notify", True))
+                        conn,
+                        order_id,
+                        notify=bool(body.get("notify", True)),
+                        force=bool(body.get("force", False)),
                     )
                     self._json(200, {"ok": True, **result})
                 elif action == "address":

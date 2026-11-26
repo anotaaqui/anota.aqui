@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.58] - 2026-11-26
+
+### Corrigido
+- A rota de correção reaproveita a mensagem existente, sem erro de duplicidade.
+- É possível reenviar a correção depois de ajustar o total, com ou sem nova inconsistência.
+- A mensagem reenviada cita o total correto e a taxa de entrega, sem desconto inventado.
+
+### Verificação
+- 210 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.57] - 2026-11-26
 
 ### Corrigido

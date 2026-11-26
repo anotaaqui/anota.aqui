@@ -142,6 +142,7 @@ def correct_order(
     order_id: str,
     *,
     notify: bool = True,
+    force: bool = False,
     actor_ref: str = "correção de total",
 ) -> dict[str, Any]:
     info = inspect_order(conn, order_id)
@@ -162,18 +163,36 @@ def correct_order(
             ),
         )
     message_id = None
-    if notify and info["issues"] and order["status"] not in TERMINAL:
-        item = outbox.enqueue(
-            conn,
-            theme="pedido",
-            customer_id=order["customer_id"],
-            order_id=order_id,
-            body=correction_message(info, conn),
-            event_key="correction",
-            priority=5,
-            actor="human" if actor_ref else "system",
-        )
-        message_id = item["id"]
+    if notify and (info["issues"] or force) and order["status"] not in TERMINAL:
+        body = correction_message(info, conn)
+        existing = conn.execute(
+            """SELECT id FROM outbox_items
+               WHERE order_id = ? AND event_key = 'correction'
+               ORDER BY created_at DESC LIMIT 1""",
+            (order_id,),
+        ).fetchone()
+        if existing is not None:
+            conn.execute(
+                """UPDATE outbox_items
+                   SET body = ?, status = 'queued', inserted_at = NULL,
+                       sent_at = NULL, sent_evidence = NULL, blocked_reason = NULL,
+                       attempts = 0, updated_at = ?
+                   WHERE id = ?""",
+                (body, _now(), existing["id"]),
+            )
+            message_id = existing["id"]
+        else:
+            item = outbox.enqueue(
+                conn,
+                theme="pedido",
+                customer_id=order["customer_id"],
+                order_id=order_id,
+                body=body,
+                event_key="correction",
+                priority=5,
+                actor="human" if actor_ref else "system",
+            )
+            message_id = item["id"]
     return {
         "changed": bool(info["issues"]),
         "issues": info["issues"],
