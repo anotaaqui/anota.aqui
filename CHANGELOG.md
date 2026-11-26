@@ -5,6 +5,17 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.70] - 2026-11-26
+
+### Alterado
+- Landing page com a jornada atual: WhatsApp, pedido, pagamento, endereço, cozinha, entrega e pós-venda.
+- Recursos atuais: cardápio com ativar/desativar, endereço e mapas, entrega humanizada, supervisor, indicadores e pós-venda.
+- Posicionamento: completo com ou sem LLM e com ou sem Mercado Pago, local-first e grátis.
+- Tom mais descontraído e foco no fluxo inteiro, não em integrações obrigatórias.
+
+### Verificação
+- 219 testes Python, build do console, invariantes e HTML da landing válidos.
+
 ## [0.2.0-dev.69] - 2026-11-26
 
 ### Alterado
