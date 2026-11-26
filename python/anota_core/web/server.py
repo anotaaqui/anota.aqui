@@ -77,6 +77,8 @@ from ..payments.settings import (
 from ..version import PRODUCT_NAME, PRODUCT_VERSION
 
 HERE = Path(__file__).resolve().parent
+CONSOLE_LABEL = "v1.0 - Saulo Catharino"
+CONSOLE_AUTHOR = "Saulo Catharino"
 DB_PATH: Path = resolve_db_path()
 SERVER_STARTED_AT = int(time.time() * 1000)
 
@@ -491,6 +493,7 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
     return {
         "product": PRODUCT_NAME,
         "version": PRODUCT_VERSION,
+        "console": {"label": CONSOLE_LABEL, "author": CONSOLE_AUTHOR},
         "demo": total_orders > 0 and total_orders == seed_orders,
         "store": {"name": "Restaurante do Joao"},
         "db": {"path": str(DB_PATH), "schema_version": schema},

@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.33] - 2026-11-26
+
+### Ajustado
+- O console exibe o rótulo fixo **v1.0 - Saulo Catharino** no rodapé da barra lateral e no cartão de marca.
+- A versão técnica continua registrada internamente para releases e changelog.
+
+### Verificação
+- 151 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.32] - 2026-11-26
 
 ### Ajustado

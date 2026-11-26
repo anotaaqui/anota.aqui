@@ -550,7 +550,7 @@ function render() {
   const [title, subtitle] = VIEW_META[state.view] || VIEW_META.overview;
   $("#page-title").textContent = title;
   $("#page-sub").textContent = subtitle;
-  $("#sb-version").textContent = `v${data.version}`;
+  $("#sb-version").textContent = data.console?.label || `v${data.version}`;
 
   $$(".nav a").forEach((link) => link.classList.toggle("active", link.dataset.nav === state.view));
 
@@ -2240,7 +2240,7 @@ function settings(data) {
       </div>
     </div>
     <div class="brand-card-meta">
-      <span>versão <b>${esc(data.version)}</b></span>
+      <span><b>${esc(data.console?.label || `v${data.version}`)}</b></span>
       <span>licença MIT</span>
       <a href="https://zionfm.github.io/" target="_blank" rel="noreferrer">Site</a>
       <a href="https://zionfm.github.io/licenca.html" target="_blank" rel="noreferrer">Licença</a>
