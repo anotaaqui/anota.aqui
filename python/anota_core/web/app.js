@@ -19,7 +19,9 @@ function addressLines(address) {
   const line2 = address.postal_code
     ? `${withState}${withState ? " · " : ""}CEP ${address.postal_code}`
     : withState;
-  return [withComplement, line2].filter(Boolean);
+  const reference = address.reference ? `Referência: ${address.reference}` : "";
+  const access = address.access_notes ? `Acesso: ${address.access_notes}` : "";
+  return [withComplement, line2, reference, access].filter(Boolean);
 }
 
 function addressText(address, separator = " · ") {
@@ -154,6 +156,7 @@ const FILTERS = [
   { id: "all", label: "Todos" },
   { id: "open", label: "Em andamento" },
   { id: "awaiting_payment", label: "Aguardando pagamento" },
+  { id: "awaiting_address", label: "Aguardando endereço" },
   { id: "new", label: "Novos" },
   { id: "production", label: "Em preparo" },
   { id: "ready", label: "Prontos" },
@@ -425,7 +428,7 @@ function kitchenBalloon(order, next, { late = false, tolerance = 25, lateLabel =
 
 function maybeKitchenReminders() {
   if (!state.data) return;
-  const active = state.data.orders.filter((order) => KITCHEN_NEXT[order.status]);
+  const active = state.data.orders.filter((order) => !order.address_pending && KITCHEN_NEXT[order.status]);
   for (const [id, node] of Object.entries(state.kitchenNodes)) {
     const order = active.find((item) => item.id === id);
     if (!order || node.dataset.status !== order.status) {
@@ -530,7 +533,7 @@ function maybeKitchenNewOrders() {
     return;
   }
   const fresh = state.data.orders.filter(
-    (order) => !state.kitchenKnown.has(order.id) && KITCHEN_NEXT[order.status],
+    (order) => !order.address_pending && !state.kitchenKnown.has(order.id) && KITCHEN_NEXT[order.status],
   );
   state.kitchenKnown = ids;
   if (fresh.length && state.view === "kitchen") {
@@ -546,7 +549,8 @@ function maybeKitchenLateAlerts() {
   const tolerance = state.data.kitchen?.tolerance_minutes || 25;
   const deliveryTolerance = state.data.kitchen?.delivery_tolerance_minutes || 30;
   const active = state.data.orders.filter((order) =>
-    ["paid_confirmed", "dispatched", "in_production", "ready", "out_for_delivery"].includes(order.status),
+    !order.address_pending
+    && ["paid_confirmed", "dispatched", "in_production", "ready", "out_for_delivery"].includes(order.status),
   );
   const now = Date.now();
   for (const order of active) {
@@ -580,7 +584,7 @@ function render() {
   $$(".nav a").forEach((link) => link.classList.toggle("active", link.dataset.nav === state.view));
 
   const openOrders = data.orders.filter((order) => !["delivered", "picked_up", "canceled", "refunded"].includes(order.status));
-  const kitchenOrders = data.orders.filter((order) => ["paid_confirmed", "dispatched", "in_production", "ready"].includes(order.status));
+  const kitchenOrders = data.orders.filter((order) => !order.address_pending && ["paid_confirmed", "dispatched", "in_production", "ready"].includes(order.status));
   $("#nav-orders").textContent = openOrders.length ? String(openOrders.length) : "";
   $("#nav-kitchen").textContent = kitchenOrders.length ? String(kitchenOrders.length) : "";
   $("#nav-messages").textContent = data.metrics.unanswered ? String(data.metrics.unanswered) : "";
@@ -698,9 +702,10 @@ function overview(data) {
 function filterOrders(orders, filter) {
   switch (filter) {
     case "open": return orders.filter((o) => !["delivered", "picked_up", "canceled", "refunded"].includes(o.status));
-    case "new": return orders.filter((o) => ["paid_confirmed", "dispatched"].includes(o.status));
-    case "production": return orders.filter((o) => o.status === "in_production");
-    case "delivery": return orders.filter((o) => o.status === "out_for_delivery");
+    case "awaiting_address": return orders.filter((o) => o.address_pending);
+    case "new": return orders.filter((o) => ["paid_confirmed", "dispatched"].includes(o.status) && !o.address_pending);
+    case "production": return orders.filter((o) => o.status === "in_production" && !o.address_pending);
+    case "delivery": return orders.filter((o) => o.status === "out_for_delivery" && !o.address_pending);
     case "receivable": return orders.filter((o) => (
       o.receivable === true
       || (o.payment_status === "pending"
@@ -1111,7 +1116,7 @@ function kitchen(data) {
   ];
   const tolerance = data.kitchen?.tolerance_minutes || 25;
   const deliveryTolerance = data.kitchen?.delivery_tolerance_minutes || 30;
-  const active = data.orders.filter((order) => columns.some((column) => column.statuses.includes(order.status)));
+  const active = data.orders.filter((order) => !order.address_pending && columns.some((column) => column.statuses.includes(order.status)));
   const late = active.filter((order) => order.status !== "out_for_delivery" && minutesSince(order.updated_at || order.created_at) > tolerance).length;
   const lateDelivery = active.filter((order) => order.status === "out_for_delivery" && minutesSince(order.updated_at || order.created_at) > deliveryTolerance).length;
   const newCount = active.filter((order) => ["paid_confirmed", "dispatched"].includes(order.status)).length;
@@ -2590,10 +2595,11 @@ function renderDrawer() {
       <button class="icon-btn" data-action="close-drawer" aria-label="Fechar">${icon("x")}</button>
     </div>
     <div class="drawer-body">
-      <div><div class="section-label">Status</div>${badge(order.status)}</div>
+      <div><div class="section-label">Status</div><div class="row">${badge(order.status)}${order.address_pending ? `<span class="badge b-bad">Aguardando endereço</span>` : ""}</div></div>
 
       <div>
         <div class="section-label">Entrega</div>
+        ${order.address_pending ? `<div class="note" style="margin-bottom:8px"><span>${icon("info", 18)}</span><div>Endereço pendente: a cozinha só é liberada depois do endereço, do ponto de referência e da informação de subida/acesso.</div></div>` : ""}
         ${order.address
           ? `<div class="address-box">${addressLines(order.address).map((line) => `<div>${esc(line)}</div>`).join("")}</div>`
           : `<div class="muted-2" style="font-size:12px">Endereço ainda não informado.</div>`}
@@ -3216,7 +3222,9 @@ function addressModal(order) {
       <div class="form-grid">
         <label class="field" style="grid-column:1/-1"><span>Rua ou avenida</span><input class="input" id="addr-street" value="${esc(current.street || "")}" autocomplete="off" placeholder="Rua das Flores"></label>
         <label class="field"><span>Número</span><input class="input" id="addr-number" value="${esc(current.number || "")}" autocomplete="off" placeholder="123"></label>
-        <label class="field"><span>Complemento</span><input class="input" id="addr-complement" value="${esc(current.complement || "")}" autocomplete="off" placeholder="Apto 12, casa, referência"></label>
+        <label class="field"><span>Complemento</span><input class="input" id="addr-complement" value="${esc(current.complement || "")}" autocomplete="off" placeholder="Apto 12, casa"></label>
+        <label class="field" style="grid-column:1/-1"><span>Ponto de referência</span><input class="input" id="addr-reference" value="${esc(current.reference || "")}" autocomplete="off" placeholder="Portão azul, ao lado da padaria"></label>
+        <label class="field" style="grid-column:1/-1"><span>Subir / acesso</span><input class="input" id="addr-access" value="${esc(current.access_notes || "")}" autocomplete="off" placeholder="Apto 302, elevador, portaria, escada"></label>
         <label class="field"><span>Bairro</span><input class="input" id="addr-district" value="${esc(current.district || "")}" autocomplete="off"></label>
         <label class="field"><span>Cidade</span><input class="input" id="addr-city" value="${esc(current.city || "")}" autocomplete="off"></label>
         <label class="field"><span>Estado</span><input class="input" id="addr-state" value="${esc(current.state || "")}" autocomplete="off" maxlength="2" placeholder="RJ"></label>
@@ -3228,6 +3236,8 @@ function addressModal(order) {
         street: ($("#addr-street")?.value || "").trim(),
         number: ($("#addr-number")?.value || "").trim(),
         complement: ($("#addr-complement")?.value || "").trim(),
+        reference: ($("#addr-reference")?.value || "").trim(),
+        access_notes: ($("#addr-access")?.value || "").trim(),
         district: ($("#addr-district")?.value || "").trim(),
         city: ($("#addr-city")?.value || "").trim(),
         state: ($("#addr-state")?.value || "").trim().toUpperCase(),

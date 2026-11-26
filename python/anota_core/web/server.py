@@ -185,6 +185,8 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 if manual_available and row["payment_method"] not in ("cash", "card"):
                     actions.append({"kind": "confirm", "to": target})
                 continue
+            if target in ("dispatched", "in_production") and row["address_pending"]:
+                continue
             actions.append({"kind": "transition", "to": target})
         if row["status"] in ("draft", "quoted", "awaiting_payment"):
             if mode == "mercadopago":
@@ -233,6 +235,8 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "status": row["status"],
                 "payment_status": row["payment_status"],
                 "payment_method": row["payment_method"],
+                "fulfillment": row["fulfillment"],
+                "address_pending": bool(row["address_pending"]),
                 "receivable": receivable,
                 "faturado": faturado,
                 "total_cents": row["total_cents"],
@@ -466,10 +470,10 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         "SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS total FROM orders WHERE status = 'awaiting_payment'"
     ).fetchone()
     in_production = conn.execute(
-        "SELECT COUNT(*) AS n FROM orders WHERE status = 'in_production'"
+        "SELECT COUNT(*) AS n FROM orders WHERE status = 'in_production' AND address_pending = 0"
     ).fetchone()
     new_orders = conn.execute(
-        "SELECT COUNT(*) AS n FROM orders WHERE status IN ('paid_confirmed','dispatched')"
+        "SELECT COUNT(*) AS n FROM orders WHERE status IN ('paid_confirmed','dispatched') AND address_pending = 0"
     ).fetchone()
     unanswered = sum(1 for message in messages if message["status"] in ("queued", "blocked"))
     oldest = min(
@@ -813,6 +817,13 @@ def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[st
         raise ValueError("confirme o pagamento pela ação de pagamento")
     if target in ("canceled", "refunded"):
         raise ValueError("use a ação de cancelamento ou estorno")
+    current = get_order(conn, order_id)
+    if (
+        current is not None
+        and target in ("dispatched", "in_production")
+        and current["address_pending"]
+    ):
+        raise ValueError("informe o endereço antes de iniciar a cozinha")
     order = transition_order(conn, order_id, target, actor="human")  # type: ignore[arg-type]
     notice = notify_transition(conn, order_id, target)
     if target in ("dispatched", "in_production"):

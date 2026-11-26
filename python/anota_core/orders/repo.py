@@ -265,6 +265,16 @@ def confirm_payment(
     updated = get_order(conn, order_id)
     if updated is None:
         raise RuntimeError("pedido não encontrado após pagamento")
+    if updated.get("fulfillment") == "delivery" and not updated.get("address_id"):
+        conn.execute(
+            "UPDATE orders SET address_pending = 1 WHERE id = ?", (order_id,)
+        )
+        try:
+            from . import address as order_address
+
+            order_address.request_address(conn, order_id)
+        except Exception:  # noqa: BLE001
+            pass
     # Comanda automática da cozinha ao entrar em "Novos".
     try:
         from ..printing import service as printing

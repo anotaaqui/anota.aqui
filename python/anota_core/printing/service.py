@@ -412,9 +412,11 @@ def print_job(
 
 def on_order_new(conn: sqlite3.Connection, order_id: str) -> dict[str, Any] | None:
     order = conn.execute(
-        "SELECT number, status FROM orders WHERE id = ?", (order_id,)
+        "SELECT number, status, address_pending FROM orders WHERE id = ?", (order_id,)
     ).fetchone()
     if order is None or order["status"] not in NEW_STATUSES:
+        return None
+    if order["address_pending"]:
         return None
     job = enqueue(conn, order_id)
     if job is None:

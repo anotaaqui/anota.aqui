@@ -2,6 +2,7 @@ import pytest
 import time
 
 from anota_core.db import make_test_db
+from anota_core.orders import address as order_address
 from anota_core.orders import delivery as delivery_module
 from anota_core.orders import payment_intent
 from anota_core.orders.repo import create_order, get_order, transition_order
@@ -67,7 +68,7 @@ def test_intencao_ja_aguardando_e_idempotente() -> None:
     conn.close()
 
 
-def test_entregador_com_tudo_bem_inicia_producao() -> None:
+def test_entregador_espera_endereco_antes_da_cozinha() -> None:
     conn = make_test_db()
     order = setup(conn)
     moved = payment_intent.apply(
@@ -77,10 +78,27 @@ def test_entregador_com_tudo_bem_inicia_producao() -> None:
         ["pode pagar ao entregador"],
     )
     assert moved is not None
-    assert moved["started"] is True
+    assert moved["started"] is False
+    assert moved.get("awaiting_address") is True
+    pending = get_order(conn, order["id"])
+    assert pending["status"] == "awaiting_payment"
+    assert pending["address_pending"] == 1
+    assert pending["payment_method"] == "cash"
+    assert pending["payment_status"] == "pending"
+
+    order_address.set_address(
+        conn,
+        order["id"],
+        {
+            "street": "Rua das Flores",
+            "number": "123",
+            "reference": "Portão azul",
+            "access_notes": "Apto 302, elevador",
+        },
+    )
     updated = get_order(conn, order["id"])
     assert updated["status"] == "dispatched"
-    assert updated["payment_method"] == "cash"
+    assert updated["address_pending"] == 0
     assert updated["payment_status"] == "pending"
     conn.close()
 
@@ -89,6 +107,11 @@ def test_fatura_so_confirma_na_entrega() -> None:
     conn = make_test_db()
     order = setup(conn)
     payment_intent.apply(conn, "thr_pay", ["tudo bem"], ["pode pagar ao entregador"])
+    order_address.set_address(
+        conn,
+        order["id"],
+        {"street": "Rua das Flores", "number": "123"},
+    )
     before = get_order(conn, order["id"])
     assert before["status"] == "dispatched"
     assert before["payment_status"] == "pending"

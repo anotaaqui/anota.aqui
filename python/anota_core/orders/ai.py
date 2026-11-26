@@ -252,9 +252,23 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
                 )
             conn.execute(
                 """UPDATE orders SET subtotal_cents = ?, delivery_fee_cents = ?, discount_cents = ?,
-                          total_cents = ?, notes = ?, updated_at = ?
+                          total_cents = ?, notes = ?, fulfillment = ?,
+                          address_pending = ?, updated_at = ?
                    WHERE id = ?""",
-                (subtotal, fee, discount, subtotal + fee - discount, payload.get("notes"), now, reference["id"]),
+                (
+                    subtotal,
+                    fee,
+                    discount,
+                    subtotal + fee - discount,
+                    payload.get("notes"),
+                    payload.get("fulfillment"),
+                    1
+                    if payload.get("fulfillment") == "delivery"
+                    and not payload.get("address")
+                    else 0,
+                    now,
+                    reference["id"],
+                ),
             )
         address = payload.get("address")
         if isinstance(address, dict) and address.get("street"):
@@ -281,6 +295,17 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
         discount_cents=discount,
         notes=payload.get("notes"),
         created_by="ia:pedido",
+    )
+    conn.execute(
+        "UPDATE orders SET fulfillment = ?, address_pending = ? WHERE id = ?",
+        (
+            payload.get("fulfillment"),
+            1
+            if payload.get("fulfillment") == "delivery"
+            and not payload.get("address")
+            else 0,
+            order["id"],
+        ),
     )
     address = payload.get("address")
     if isinstance(address, dict) and address.get("street"):

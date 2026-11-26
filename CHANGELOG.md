@@ -5,6 +5,22 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.39] - 2026-11-26
+
+### Adicionado
+- Pedido de entrega fica em **Aguardando endereço** e não entra na cozinha antes de ter endereço.
+- Solicitação de endereço com **ponto de referência** e **informação de subida/acesso** (andar, apto, elevador, escada, portaria).
+- Endereço, referência e acesso aparecem no card do pedido, na cozinha, na comanda impressa e no mapa.
+- Cliente pode responder o endereço depois da confirmação e o sistema captura mesmo com o pedido já aceito.
+- Aviso automático de endereço anotado quando a cozinha é liberada.
+
+### Corrigido
+- A cozinha só recebe o pedido depois do endereço em entregas; a comanda também espera o endereço.
+- Pedido em preparo sem endereço não é contado como novo/pronto para a cozinha.
+
+### Verificação
+- 165 testes Python, schema 15, build do console e invariantes verdes.
+
 ## [0.2.0-dev.38] - 2026-11-26
 
 ### Adicionado

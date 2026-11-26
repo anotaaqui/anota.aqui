@@ -25,7 +25,9 @@ Responda SOMENTE JSON válido:
   "address": {
     "street": "rua ou avenida",
     "number": "número",
-    "complement": "apto, casa, referência",
+    "complement": "apto, casa",
+    "reference": "ponto de referência",
+    "access_notes": "subir? andar/apto, elevador, portaria, escada",
     "district": "bairro",
     "city": "cidade",
     "state": "UF",
@@ -50,6 +52,8 @@ Regras duras:
 - "notes": detalhes do pedido inteiro, ponto de referência, troco.
 - "address": preencha SOMENTE se o cliente informou o endereço. Nunca invente
   rua, número, bairro, cidade ou CEP. Se faltar algum campo, deixe null.
+  Use "reference" para ponto de referência e "access_notes" para "é para subir?",
+  andar/apto, elevador, portaria ou escada.
 - "fulfillment": "delivery" quando o cliente pedir entrega; "pickup" quando
   disser que vai buscar/retirar; null se não estiver claro.
 - "discount_cents" e "stated_total_cents" só quando o cliente ou o atendente

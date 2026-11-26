@@ -8,6 +8,7 @@ from typing import Any
 
 from ..db import transaction
 from ..ids import uuid7
+from ..outbox import repo as outbox
 from .repo import get_order
 
 FIELDS = (
@@ -15,6 +16,8 @@ FIELDS = (
     "street",
     "number",
     "complement",
+    "reference",
+    "access_notes",
     "district",
     "city",
     "state",
@@ -114,7 +117,8 @@ def set_address(
         if current is not None:
             conn.execute(
                 """UPDATE addresses SET label = ?, street = ?, number = ?,
-                          complement = ?, district = ?, city = ?, state = ?,
+                          complement = ?, reference = ?, access_notes = ?,
+                          district = ?, city = ?, state = ?,
                           postal_code = ?, lat = COALESCE(?, lat),
                           lng = COALESCE(?, lng), updated_at = ?
                    WHERE id = ?""",
@@ -123,6 +127,8 @@ def set_address(
                     address["street"],
                     address["number"],
                     address["complement"],
+                    address["reference"],
+                    address["access_notes"],
                     address["district"],
                     address["city"],
                     address["state"],
@@ -139,12 +145,15 @@ def set_address(
             if similar is not None:
                 address_id = similar["id"]
                 conn.execute(
-                    """UPDATE addresses SET label = ?, district = ?, city = ?,
-                              state = ?, postal_code = ?, lat = COALESCE(?, lat),
-                              lng = COALESCE(?, lng), updated_at = ?
+                    """UPDATE addresses SET label = ?, reference = ?, access_notes = ?,
+                              district = ?, city = ?, state = ?, postal_code = ?,
+                              lat = COALESCE(?, lat), lng = COALESCE(?, lng),
+                              updated_at = ?
                        WHERE id = ?""",
                     (
                         address["label"],
+                        address["reference"],
+                        address["access_notes"],
                         address["district"],
                         address["city"],
                         address["state"],
@@ -160,9 +169,9 @@ def set_address(
                 conn.execute(
                     """INSERT INTO addresses
                          (id, customer_id, label, street, number, complement,
-                          district, city, state, postal_code, lat, lng,
-                          created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                          reference, access_notes, district, city, state,
+                          postal_code, lat, lng, created_at, updated_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         address_id,
                         order["customer_id"],
@@ -170,6 +179,8 @@ def set_address(
                         address["street"],
                         address["number"],
                         address["complement"],
+                        address["reference"],
+                        address["access_notes"],
                         address["district"],
                         address["city"],
                         address["state"],
@@ -181,13 +192,78 @@ def set_address(
                     ),
                 )
         conn.execute(
-            "UPDATE orders SET address_id = ?, updated_at = ? WHERE id = ?",
+            "UPDATE orders SET address_id = ?, address_pending = 0, updated_at = ? WHERE id = ?",
             (address_id, now, order_id),
         )
     stored = address_for_order(conn, order_id)
     if stored is None:
         raise AddressError("endereço não encontrado após salvar")
+    if order.get("fulfillment") == "delivery":
+        if (
+            order["status"] == "awaiting_payment"
+            and order.get("payment_method") in ("cash", "card")
+        ):
+            try:
+                from . import delivery
+
+                delivery.start_production(
+                    conn, order_id, actor_ref="endereço confirmado"
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            notify_address_confirmed(conn, order_id)
+        elif order["status"] == "paid_confirmed" and order.get("address_pending"):
+            notify_address_confirmed(conn, order_id)
     return stored
+
+
+def request_address(
+    conn: sqlite3.Connection, order_id: str, *, actor_ref: str = "system"
+) -> dict[str, Any] | None:
+    order = get_order(conn, order_id)
+    if order is None or order["status"] in ("delivered", "picked_up", "canceled", "refunded"):
+        return None
+    exists = conn.execute(
+        "SELECT 1 FROM outbox_items WHERE order_id = ? AND event_key = 'address_request'",
+        (order_id,),
+    ).fetchone()
+    if exists is not None:
+        return None
+    return outbox.enqueue(
+        conn,
+        theme="pedido",
+        customer_id=order["customer_id"],
+        order_id=order_id,
+        body=(
+            "Para a entrega, me confirme o endereço completo com ponto de referência. "
+            "É para subir? Se sim, informe o andar/apto e se tem elevador."
+        ),
+        event_key="address_request",
+        actor=actor_ref,
+    )
+
+
+def notify_address_confirmed(
+    conn: sqlite3.Connection, order_id: str
+) -> dict[str, Any] | None:
+    order = get_order(conn, order_id)
+    if order is None:
+        return None
+    exists = conn.execute(
+        "SELECT 1 FROM outbox_items WHERE order_id = ? AND event_key = 'address_confirmed'",
+        (order_id,),
+    ).fetchone()
+    if exists is not None:
+        return None
+    return outbox.enqueue(
+        conn,
+        theme="producao",
+        customer_id=order["customer_id"],
+        order_id=order_id,
+        body="Endereço anotado. Seu pedido entrou na fila da cozinha. Chega rapidinho.",
+        event_key="address_confirmed",
+        actor="system",
+    )
 
 
 def format_address(
@@ -217,4 +293,8 @@ def format_address(
         line2 = f"{line2} · CEP {cep}" if line2 else f"CEP {cep}"
     if line2:
         parts.append(line2)
+    if address.get("reference"):
+        parts.append(f"Referência: {str(address['reference']).strip()}")
+    if address.get("access_notes"):
+        parts.append(f"Acesso: {str(address['access_notes']).strip()}")
     return separator.join(parts)

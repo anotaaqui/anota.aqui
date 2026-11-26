@@ -16,8 +16,9 @@ from typing import Any, Iterable
 
 from ..customers import payment_methods
 from ..db import transaction
+from . import address as order_address
 from . import delivery
-from .repo import get_order
+from .repo import get_order, transition_order
 
 PIX_PHRASES = (
     "vou pagar",
@@ -201,7 +202,7 @@ def _start_delivery(
     method = "card" if any("cartao" in text or "cartão" in text for text in texts) else "cash"
     with transaction(conn):
         conn.execute(
-            "UPDATE orders SET payment_method = ?, updated_at = ? WHERE id = ?",
+            "UPDATE orders SET payment_method = ?, fulfillment = 'delivery', updated_at = ? WHERE id = ?",
             (method, int(time.time() * 1000), order_id),
         )
     payment_methods.remember_order(conn, order_id, method)
@@ -209,6 +210,41 @@ def _start_delivery(
     current = get_order(conn, order_id)
     if current is None:
         return None
+    address = order_address.address_for_order(conn, order_id)
+    if address is None and current["status"] in ("draft", "quoted", "awaiting_payment"):
+        if current["status"] == "draft":
+            transition_order(
+                conn, order_id, "quoted", actor="system", actor_ref="endereço pendente"
+            )
+        if current["status"] in ("draft", "quoted"):
+            transition_order(
+                conn,
+                order_id,
+                "awaiting_payment",
+                actor="system",
+                actor_ref="endereço pendente",
+            )
+        conn.execute(
+            "UPDATE orders SET address_pending = 1, updated_at = ? WHERE id = ?",
+            (int(time.time() * 1000), order_id),
+        )
+        order_address.request_address(conn, order_id)
+        current = get_order(conn, order_id) or current
+        return {
+            "order_id": order_id,
+            "number": current["number"],
+            "status": current["status"],
+            "payment": "delivery",
+            "method": method,
+            "payment_status": current["payment_status"],
+            "started": False,
+            "awaiting_address": True,
+        }
+    with transaction(conn):
+        conn.execute(
+            "UPDATE orders SET address_pending = 0 WHERE id = ?", (order_id,)
+        )
+
     if current["status"] in (
         "paid_confirmed",
         "dispatched",

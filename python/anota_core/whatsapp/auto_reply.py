@@ -181,7 +181,11 @@ def _payment_text(conn: sqlite3.Connection, customer_id: str) -> str:
     if order is None:
         return "Me diga o valor ou o item que você quer pagar."
     total = cents_to_brl(int(order["total_cents"]))
-    address_note = "" if order.get("address_id") else "\nPara a entrega, me informe rua, número, bairro e cidade."
+    address_note = (
+        ""
+        if order.get("address_id")
+        else "\nPara a entrega, me informe rua, número, bairro, cidade, ponto de referência e se é para subir (andar/apto, elevador ou escada)."
+    )
     if order["payment_method"] in ("cash", "card"):
         method = "dinheiro ou cartão" if order["payment_method"] == "cash" else "cartão"
         return (
@@ -216,7 +220,11 @@ def heuristic_reply(
     if kind in ("order", "question") and order is not None:
         total = cents_to_brl(int(order["total_cents"]))
         status = STATUS_LABELS.get(order["status"], order["status"])
-        address_note = "" if order.get("address_id") else " Para a entrega, me informe rua, número, bairro e cidade."
+        address_note = (
+            ""
+            if order.get("address_id")
+            else " Para a entrega, me informe rua, número, bairro, cidade, ponto de referência e se é para subir."
+        )
         if kind == "question":
             return f"Seu pedido está {status}. Total: {total}. Chega rapidinho.{address_note}"
         return (
@@ -374,6 +382,7 @@ def _process(
 STATUS_KEYS = (
     "paid",
     "address_request",
+    "address_confirmed",
     "in_production",
     "ready",
     "out_for_delivery",
