@@ -1,0 +1,47 @@
+{
+  "id": "ord_01J0000000000000000000000",
+  "number": 1042,
+  "channel": "whatsapp",
+  "created_at_hm": "14:32",
+  "printed_at_hm": "14:32:10",
+  "show_prices": false,
+  "customer": {
+    "name": "Joao Silva",
+    "phone": "+55 11 99999-0000",
+    "address": "Rua das Palmeiras, 120 - Apto 34 - Jardim Sul"
+  },
+  "items": [
+    {
+      "name": "X-Burguer",
+      "qty": 2,
+      "station": "cozinha",
+      "unit_price_cents": 1890,
+      "modifiers": ["Cheddar extra", "Bacon"],
+      "notes": "sem cebola"
+    },
+    {
+      "name": "Batata grande",
+      "qty": 1,
+      "station": "cozinha",
+      "unit_price_cents": 1200,
+      "modifiers": []
+    },
+    {
+      "name": "Coca-Cola 350ml",
+      "qty": 1,
+      "station": "bar",
+      "unit_price_cents": 700,
+      "modifiers": ["Sem gelo"]
+    }
+  ],
+  "totals": {
+    "subtotal_cents": 5680,
+    "delivery_fee_cents": 500,
+    "discount_cents": 0,
+    "total_cents": 6180
+  },
+  "payment": {
+    "method": "pix_static",
+    "confirmed": true
+  }
+}
