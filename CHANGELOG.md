@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.43] - 2026-11-26
+
+### Corrigido
+- Cardápio sem pedido em aberto não mostra total calculado pela LLM nem anexa texto de pagamento/entrega.
+- Pós-processamento de pagamento considera apenas a última mensagem do cliente, sem contaminar com conversa antiga.
+- Resposta de cardápio usa no máximo 4 itens no total e termina perguntando o que o cliente quer pedir.
+
+### Verificação
+- 172 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.42] - 2026-11-26
 
 ### Corrigido

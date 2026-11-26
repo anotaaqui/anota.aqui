@@ -155,15 +155,15 @@ Responda SOMENTE à última mensagem do cliente. Ignore mensagens antigas e não
 responda a assuntos que já passaram.
 Quando o assunto for cardápio, itens, preços ou opções:
 - monte uma resposta curta usando SOMENTE itens do cardápio;
-- use no máximo 2 categorias e 4 itens;
+- use no máximo 2 categorias e 4 itens no total;
 - destaque categoria e nome do item com *negrito* do WhatsApp;
 - use "• " para os itens e quebre linhas entre eles;
 - inclua o preço e uma descrição curta quando houver;
 - termine SEMPRE perguntando o que o cliente quer pedir;
 - liste em "items" os IDs dos itens citados, na ordem da resposta;
 - não invente item, preço, descrição, adicional ou disponibilidade.
-- Se não houver "pedido_atual" em aberto, NÃO fale de endereço; pergunte o que
-  o cliente quer pedir.
+- Se não houver "pedido_atual" em aberto, NÃO fale de endereço, NÃO informe total
+  e NÃO some os itens; apenas pergunte o que o cliente quer pedir.
 
 Para outros assuntos, escreva uma resposta curta e deixe "items" vazio.
 Regras de pagamento:
@@ -220,8 +220,17 @@ Responda SOMENTE JSON válido:
 
 def _payment_related(messages: list[dict[str, Any]], body: str) -> bool:
     words = ("pix", "pagamento", "paguei", "comprovante", "chave", "transferi", "pagar")
-    text = " ".join([body] + [str(message.get("body") or "") for message in messages[-4:]]).lower()
+    latest = ""
+    for message in reversed(messages):
+        if message.get("direction") != "out":
+            latest = str(message.get("body") or "")
+            break
+    text = f"{body} {latest}".lower()
     return any(word in text for word in words)
+
+
+def _strip_total(body: str) -> str:
+    return re.sub(r"\bTotal:\s*R\$\s*[\d.,]+\.?\s*", "", body, flags=re.IGNORECASE).strip()
 
 
 def _strip_receipt(body: str) -> str:
@@ -327,6 +336,8 @@ def suggest_reply(
     if contact_kind not in {"customer", "supplier", "other"}:
         contact_kind = ""
 
+    if order is None:
+        body = _strip_total(body)
     if should_reply and _payment_related(messages, body):
         conversation = " ".join(
             [body] + [str(message.get("body") or "") for message in messages[-5:]]

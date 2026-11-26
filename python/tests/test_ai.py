@@ -157,6 +157,50 @@ def test_pedido_fechado_nao_repete_total(monkeypatch) -> None:
     conn.close()
 
 
+def test_cardapio_sem_pedido_nao_mostra_total_nem_pagamento(monkeypatch) -> None:
+    conn = make_test_db()
+    settings = ai_settings.update(
+        conn,
+        enabled=True,
+        model="deepseek-chat",
+        base_url="https://api.deepseek.com",
+        api_key="sk-test-1234567890",
+    )
+
+    def fake_post(base_url, api_key, payload, timeout=45):
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "should_reply": True,
+                                "contact_kind": "customer",
+                                "body": "Total: R$ 212,00.\nTemos Frango à Milanesa R$ 24,00. Quer pedir algum?",
+                                "items": [],
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+
+    monkeypatch.setattr(deepseek, "_post", fake_post)
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test-1234567890",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "o que tem para almoçar?"}],
+        payment_mode="mercadopago",
+        pix_key="21973653325",
+        order=None,
+    )
+    assert "Total:" not in result["body"]
+    assert "entregador" not in result["body"]
+    assert "fila da cozinha" not in result["body"]
+    conn.close()
+
+
 def test_classificacao_json(monkeypatch) -> None:
     conn = make_test_db()
     settings = ai_settings.update(
