@@ -5,6 +5,24 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.56] - 2026-11-26
+
+### Adicionado
+- Rotina de conferência de total e de mensagem errada, com aviso ao operador e rota de correção.
+- Correção humanizada gerada pela LLM, com desculpa e total correto citando itens e taxa de entrega.
+- Taxa de entrega padrão de R$ 5,00, configurável em Ajustes, somada automaticamente ao total.
+- O assistente finaliza o pedido com o total e cita a taxa de entrega.
+- Referência e acesso atualizam o endereço já salvo e liberam a cozinha.
+
+### Corrigido
+- Desconto nunca é aplicado automaticamente; só vale com registro do operador.
+- Cliente não confirma pagamento apenas dizendo que pagou; exige Pix ou ação do atendente.
+- O assistente não responde fora do contexto do restaurante.
+- Total não fecha com itens, taxa e desconto: a rotina aponta e corrige.
+
+### Verificação
+- 206 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.55] - 2026-11-26
 
 ### Corrigido

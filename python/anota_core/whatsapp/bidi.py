@@ -26,7 +26,6 @@ from ..db import open_db, transaction
 from ..orders import address_intent
 from ..orders import ai as orders_ai
 from ..orders import cancel_intent
-from ..orders import discount_intent
 from ..orders import payment_intent
 from . import auto_reply, autosend, composer, inbound, scanner
 
@@ -215,11 +214,6 @@ def _process_payload(
             for message in payload.get("messages", [])
             if message.get("direction") == "out"
         ]
-        new_outbound = [
-            str(message.get("body") or "")
-            for message in result.get("stored_messages", [])
-            if message.get("direction") == "out"
-        ]
         new_inbound = [
             str(message.get("body") or "")
             for message in result.get("stored_messages", [])
@@ -269,20 +263,6 @@ def _process_payload(
                         f"[whatsapp] cancelamento: {str(cancel_error)[:160]}",
                         flush=True,
                     )
-            discount = discount_intent.apply(
-                conn, result["thread"]["id"], new_outbound
-            )
-            if discount and discount.get("error"):
-                print(
-                    f"[whatsapp] desconto: {discount['error']}",
-                    flush=True,
-                )
-            elif discount:
-                print(
-                    f"[whatsapp] desconto no pedido #{discount['number']}: "
-                    f"{discount['previous_total_cents']} -> {discount['total_cents']}",
-                    flush=True,
-                )
             if new_inbound:
                 moved = payment_intent.apply(
                     conn,

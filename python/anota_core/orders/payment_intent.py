@@ -16,6 +16,7 @@ from typing import Any, Iterable
 
 from ..customers import payment_methods
 from ..db import transaction
+from ..kitchen import settings as kitchen_settings
 from . import address as order_address
 from . import delivery
 from .repo import get_order, transition_order
@@ -211,10 +212,25 @@ def _start_delivery(
         return None
     order_id = order["id"]
     method = "card" if any("cartao" in text or "cartão" in text for text in texts) else "cash"
+    values = conn.execute(
+        """SELECT subtotal_cents, delivery_fee_cents, discount_cents
+           FROM orders WHERE id = ?""",
+        (order_id,),
+    ).fetchone()
+    fee = int(values["delivery_fee_cents"] or 0) if values is not None else 0
+    if fee <= 0:
+        fee = kitchen_settings.get_delivery_fee_cents(conn)
+    total = (
+        int(values["subtotal_cents"]) + fee - int(values["discount_cents"] or 0)
+        if values is not None
+        else fee
+    )
     with transaction(conn):
         conn.execute(
-            "UPDATE orders SET payment_method = ?, fulfillment = 'delivery', updated_at = ? WHERE id = ?",
-            (method, int(time.time() * 1000), order_id),
+            """UPDATE orders SET payment_method = ?, fulfillment = 'delivery',
+                      delivery_fee_cents = ?, total_cents = ?, updated_at = ?
+               WHERE id = ?""",
+            (method, fee, total, int(time.time() * 1000), order_id),
         )
     payment_methods.remember_order(conn, order_id, method)
 

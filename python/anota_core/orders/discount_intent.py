@@ -44,6 +44,13 @@ DISCOUNT_WORDS = (
     "tirar",
     "cortesia",
 )
+WEAK_FINAL_RE = re.compile(
+    r"\b(?:apenas|somente|sera|so)\s+(?:r\$\s*)?\d", re.IGNORECASE
+)
+ADDRESS_GUARD_RE = re.compile(
+    r"\b(?:endereco|apto|apartamento|andar|elevador|escada|referencia|rua|avenida|"
+    r"estrada|numero|bairro|cidade|cep|portao|subir|cozinha)\b"
+)
 NEGATIONS = (
     "sem desconto",
     "nenhum desconto",
@@ -90,11 +97,18 @@ def detect(text: str) -> dict[str, Any] | None:
     if any(token in value for token in NEGATIONS):
         return None
 
-    final = any(phrase in value for phrase in FINAL_PHRASES) or (
-        any(word in value for word in WEAK_FINAL_WORDS)
-        and any(hint in value for hint in MONEY_HINTS)
+    final = any(phrase in value for phrase in FINAL_PHRASES) or bool(
+        WEAK_FINAL_RE.search(value)
     )
-    has_context = final or any(word in value for word in DISCOUNT_WORDS) or "%" in value
+    explicit = any(word in value for word in DISCOUNT_WORDS) or "%" in value
+    strong_final = any(phrase in value for phrase in FINAL_PHRASES)
+    if (
+        ADDRESS_GUARD_RE.search(value)
+        and not explicit
+        and not strong_final
+    ):
+        return None
+    has_context = final or explicit
     if not has_context:
         return None
 

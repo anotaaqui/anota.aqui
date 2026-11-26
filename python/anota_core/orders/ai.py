@@ -16,6 +16,7 @@ from ..ai import settings as ai_settings
 from ..catalog import context as catalog_context
 from ..db import transaction
 from ..ids import uuid7
+from ..kitchen import settings as kitchen_settings
 from ..whatsapp import contacts
 from . import address as order_address
 from .address_parse import parse_address
@@ -247,6 +248,8 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
 
     subtotal = sum(int(item["unit_price_cents"]) * int(item["qty"]) for item in items)
     fee = max(0, int(payload.get("delivery_fee_cents") or 0))
+    if payload.get("fulfillment") == "delivery" and fee <= 0:
+        fee = kitchen_settings.get_delivery_fee_cents(conn)
     discount = max(0, int(payload.get("discount_cents") or 0))
     discount = min(discount, subtotal + fee)
 

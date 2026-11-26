@@ -153,6 +153,14 @@ Escreva apenas a próxima mensagem do atendente, em português do Brasil.
 Você recebe um JSON com o contato, a conversa e o cardápio cadastrado.
 Responda SOMENTE à última mensagem do cliente. Ignore mensagens antigas e não
 responda a assuntos que já passaram.
+Responda apenas no contexto do atendimento do restaurante: pedido, cardápio,
+preços, sugestões, restrições alimentares, pagamento, entrega, endereço, elogio
+ou reclamação. Se a mensagem for assunto pessoal, política, notícia, curiosidade,
+número errado, propaganda ou qualquer tema fora do restaurante, use
+"should_reply": false e "body" vazio.
+NUNCA ofereça, aplique ou sugira desconto por conta própria. Desconto só existe
+se estiver em "pedido_atual.desconto_aplicado", informado pelo sistema. Nunca
+invente taxa, item, preço, prazo, disponibilidade ou informação.
 Quando o assunto for cardápio, itens, preços ou opções:
 - monte uma resposta curta usando SOMENTE itens do cardápio;
 - use no máximo 2 categorias e 4 itens no total;
@@ -226,6 +234,9 @@ Regras de pagamento:
   confirmação é automática; não peça comprovante.
 - No modo "manual", pode pedir o comprovante ou a confirmação do responsável.
 - Nunca confirme o pagamento antes de o sistema confirmar.
+- Se o cliente disser que pagou, não trate como pago: diga que está verificando e
+  que a confirmação é automática ou feita pelo atendente. Pagamento na entrega só
+  é confirmado quando o entregador recebe; o sistema registra na entrega.
 - Se existir "pedido_atual" e você for falar de pagamento ou perguntar a forma
   de pagamento, informe o total do pedido ANTES da pergunta. Exemplo:
   "Total: R$ 41,90. Como você prefere pagar: Pix ou ao entregador?"
@@ -242,6 +253,9 @@ Regras de pagamento:
   "tempo_decorrido_minutos", "tempo_restante_minutos" e "previsao_entrega".
   Se o cliente perguntar quanto tempo falta, use SOMENTE esses valores.
   Nunca invente prazo. Se o pedido estiver entregue, diga que já foi entregue.
+- Se "pedido_atual.taxa_entrega" existir, o total informado já inclui a taxa.
+  Ao finalizar o pedido, cite a taxa de entrega e o total, por exemplo:
+  "Total: R$ 22,00 (R$ 17,00 + R$ 5,00 de taxa de entrega)."
 - Não repita o valor do pedido em todas as respostas. Com o pedido fechado
   (entregue, retirado, cancelado ou estornado), só informe o valor se o cliente
   pedir.
@@ -264,6 +278,72 @@ Responda SOMENTE JSON válido:
 - Para cliente com pedido, cardápio, pagamento, entrega, elogio ou reclamação,
   "should_reply": true.
 """
+
+
+CORRECTION_PROMPT = """Você é o atendente do restaurante no WhatsApp.
+Escreva uma mensagem curta corrigindo uma informação errada de total.
+Regras:
+- peça desculpa de forma simples e humana, sem exagerar;
+- informe o total correto e mostre a conta com os itens e a taxa de entrega;
+- use SOMENTE os valores do JSON;
+- não invente desconto, item, prazo ou disponibilidade;
+- não use emojis, aspas, assinatura ou "como IA";
+- no máximo 4 linhas curtas;
+- termine perguntando se o cliente confirma.
+Responda SOMENTE JSON válido:
+{"body":"texto da mensagem"}
+"""
+
+
+def suggest_correction(
+    settings: AISettings,
+    api_key: str,
+    *,
+    contact_name: str,
+    subtotal: str,
+    delivery_fee: str,
+    total: str,
+    previous_total: str = "",
+    reason: str = "",
+    timeout: int = 30,
+) -> str:
+    context = {
+        "contato": contact_name or "cliente",
+        "subtotal": subtotal,
+        "taxa_entrega": delivery_fee,
+        "total_correto": total,
+        "total_anterior": previous_total,
+        "motivo": reason,
+    }
+    response = _post(
+        settings.base_url,
+        api_key,
+        {
+            "model": settings.model,
+            "temperature": 0.4,
+            "max_tokens": 300,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": CORRECTION_PROMPT},
+                {
+                    "role": "user",
+                    "content": json.dumps(context, ensure_ascii=False),
+                },
+            ],
+        },
+        timeout=timeout,
+    )
+    raw = _content(response).strip()
+    try:
+        data = _parse_json(raw)
+        body = str(data.get("body") or "").strip()
+    except AIError:
+        body = raw.strip()
+    if not body:
+        raise AIError("o modelo não sugeriu correção")
+    if total and total not in body:
+        raise AIError("a correção não citou o total")
+    return body[:800]
 
 
 def _payment_related(messages: list[dict[str, Any]], body: str) -> bool:
@@ -473,6 +553,43 @@ def suggest_reply(
         if order_status not in ("delivered", "picked_up", "canceled", "refunded"):
             body = _with_order_total(body, str((order or {}).get("total") or ""))
         body = body[:1200]
+
+    fee = str((order or {}).get("taxa_entrega") or "")
+    total_value = str((order or {}).get("total") or "")
+    if (
+        should_reply
+        and order
+        and str((order or {}).get("pagamento") or "") != "confirmed"
+    ):
+        lowered = body.lower()
+        claims = (
+            "pagamento confirmado",
+            "pix confirmado",
+            "pagamento recebido",
+            "recebemos seu pagamento",
+            "já está pago",
+            "ja esta pago",
+            "consta como pago",
+            "pode considerar pago",
+            "seu pagamento foi aprovado",
+        )
+        if any(claim in lowered for claim in claims):
+            body = (
+                "Ainda estou confirmando o pagamento. "
+                "Assim que o sistema confirmar, eu te aviso."
+            )
+    if (
+        should_reply
+        and order
+        and fee
+        and str((order or {}).get("fulfillment") or "") == "delivery"
+        and ("total" in body.lower() or "r$" in body.lower())
+        and "taxa" not in body.lower()
+    ):
+        subtotal = str((order or {}).get("subtotal") or "")
+        body = (
+            f"{body}\nTotal: {total_value} ({subtotal} + {fee} de taxa de entrega)."
+        ).strip()
 
     return {
         "body": body[:1200] if should_reply else "",

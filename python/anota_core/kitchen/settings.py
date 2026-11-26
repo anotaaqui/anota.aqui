@@ -15,6 +15,9 @@ MAX_DELIVERY_TOLERANCE_MINUTES = 240
 MAX_DELIVERY_ESTIMATE_MINUTES = 180
 DEFAULT_REQUEST_REFERENCE = True
 DEFAULT_REQUEST_ACCESS = True
+DEFAULT_DELIVERY_FEE_CENTS = 500
+MIN_DELIVERY_FEE_CENTS = 0
+MAX_DELIVERY_FEE_CENTS = 5000
 
 
 def _now() -> int:
@@ -131,11 +134,39 @@ def set_request_access(conn: sqlite3.Connection, enabled: bool) -> bool:
     return _set_bool(conn, "delivery.request_access", enabled)
 
 
+def get_delivery_fee_cents(conn: sqlite3.Connection) -> int:
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'delivery.fee_cents'"
+    ).fetchone()
+    if row is None:
+        return DEFAULT_DELIVERY_FEE_CENTS
+    try:
+        value = int(str(row["value"]))
+    except (TypeError, ValueError):
+        return DEFAULT_DELIVERY_FEE_CENTS
+    return max(MIN_DELIVERY_FEE_CENTS, min(value, MAX_DELIVERY_FEE_CENTS))
+
+
+def set_delivery_fee_cents(conn: sqlite3.Connection, cents: int) -> int:
+    value = max(
+        MIN_DELIVERY_FEE_CENTS, min(int(cents), MAX_DELIVERY_FEE_CENTS)
+    )
+    conn.execute(
+        """INSERT INTO settings (key, value, updated_at)
+           VALUES ('delivery.fee_cents', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET
+             value = excluded.value, updated_at = excluded.updated_at""",
+        (str(value), _now()),
+    )
+    return value
+
+
 def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
     return {
         "tolerance_minutes": get_tolerance_minutes(conn),
         "delivery_tolerance_minutes": get_delivery_tolerance_minutes(conn),
         "delivery_estimate_minutes": get_delivery_estimate_minutes(conn),
+        "delivery_fee_cents": get_delivery_fee_cents(conn),
         "request_reference": get_request_reference(conn),
         "request_access": get_request_access(conn),
     }

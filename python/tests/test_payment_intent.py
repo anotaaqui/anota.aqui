@@ -103,6 +103,16 @@ def test_entregador_espera_endereco_antes_da_cozinha() -> None:
     conn.close()
 
 
+def test_cliente_nao_confirma_pagamento_so_por_dizer_que_pagou() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    payment_intent.apply(conn, "thr_pay", ["já paguei, pode conferir"])
+    current = get_order(conn, order["id"])
+    assert current["payment_status"] == "pending"
+    assert current["status"] != "paid_confirmed"
+    conn.close()
+
+
 def test_entregador_sozinho_escolhe_pagamento_na_entrega() -> None:
     conn = make_test_db()
     order = setup(conn)
@@ -144,7 +154,7 @@ def test_fatura_so_confirma_na_entrega() -> None:
     after = delivery_module.settle(conn, order["id"])
     assert after["payment_status"] == "confirmed"
     payments = conn.execute("SELECT method, amount_cents, status FROM payments WHERE order_id = ?", (order["id"],)).fetchall()
-    assert [(row["method"], row["amount_cents"], row["status"]) for row in payments] == [("cash", 2200, "confirmed")]
+    assert [(row["method"], row["amount_cents"], row["status"]) for row in payments] == [("cash", 2700, "confirmed")]
     conn.close()
 
 

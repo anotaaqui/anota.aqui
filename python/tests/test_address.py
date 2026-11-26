@@ -7,7 +7,7 @@ from anota_core.kitchen import settings as kitchen
 from anota_core.orders import address as order_address
 from anota_core.orders import address_intent
 from anota_core.orders.address_parse import parse_address
-from anota_core.orders.repo import create_order
+from anota_core.orders.repo import create_order, get_order, transition_order
 from anota_core.outbox.repo import ensure_customer
 
 
@@ -154,3 +154,38 @@ def test_formata_endereco() -> None:
     assert "Rua das Flores 123 - Apto 12" in text
     assert "Centro - Rio de Janeiro/RJ" in text
     assert "CEP 20000-000" in text
+
+
+def test_referencia_e_acesso_atualizam_endereco_e_liberam_cozinha() -> None:
+    conn, customer, order = setup()
+    now = int(time.time() * 1000)
+    conn.execute(
+        """INSERT INTO whatsapp_threads
+           (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        ("thr_addr", customer["id"], "+5511999990000", now, now, now),
+    )
+    conn.execute(
+        "UPDATE orders SET fulfillment = 'delivery', payment_method = 'cash' WHERE id = ?",
+        (order["id"],),
+    )
+    order_address.set_address(
+        conn,
+        order["id"],
+        {"street": "Estrada Roberto Burle Marx", "number": "3801"},
+    )
+    transition_order(conn, order["id"], "quoted")
+    transition_order(conn, order["id"], "awaiting_payment")
+    conn.execute(
+        "UPDATE orders SET address_pending = 1 WHERE id = ?", (order["id"],)
+    )
+    result = address_intent.apply(
+        conn, "thr_addr", ["Clubinho Bar, 2 andar, escada"]
+    )
+    assert result is not None
+    saved = order_address.address_for_order(conn, order["id"])
+    assert saved["street"] == "Estrada Roberto Burle Marx"
+    assert saved["reference"] == "Clubinho Bar"
+    assert "2 andar" in saved["access_notes"]
+    assert get_order(conn, order["id"])["status"] == "dispatched"
+    conn.close()

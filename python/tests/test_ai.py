@@ -369,6 +369,38 @@ def test_sugestao_com_preco_soma_combinacao(monkeypatch) -> None:
     conn.close()
 
 
+def test_nao_confirma_pagamento_sem_materialidade(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Pagamento confirmado! Obrigado, Thalita.",
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "já paguei"}],
+        order={"status": "awaiting_payment", "pagamento": "pending", "total": "R$ 22,00"},
+        payment_mode="mercadopago",
+        pix_key="21973653325",
+    )
+    body = result["body"].lower()
+    assert "pagamento confirmado" not in body
+    assert "ainda estou confirmando" in body
+    conn.close()
+
+
 def test_entrega_pendente_nao_diz_que_esta_na_cozinha(monkeypatch) -> None:
     content = json.dumps(
         {

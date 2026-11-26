@@ -338,7 +338,7 @@ def test_reprocessa_mensagem_ignorada(monkeypatch) -> None:
     conn.close()
 
 
-def test_modo_llm_responde_mensagem_fora_das_regras(monkeypatch) -> None:
+def test_modo_llm_nao_responde_fora_do_atendimento(monkeypatch) -> None:
     conn, _ = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
     ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
@@ -354,9 +354,8 @@ def test_modo_llm_responde_mensagem_fora_das_regras(monkeypatch) -> None:
         lambda *args, **kwargs: "Consigo adaptar sim, sem problema.",
     )
     result = auto_reply._process(conn, "thr_auto", "msg_livre", "sera que rola")
-    assert result is not None
-    assert result["body"] == "Consigo adaptar sim, sem problema."
-    assert sent == ["Consigo adaptar sim, sem problema."]
+    assert result is None
+    assert sent == []
     conn.close()
 
 

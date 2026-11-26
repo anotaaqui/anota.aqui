@@ -2363,6 +2363,7 @@ function settings(data) {
         <label class="field"><span>Tolerância da cozinha (min)</span><input class="input" id="kitchen-tolerance" type="number" min="5" max="120" value="${data.kitchen?.tolerance_minutes || 25}"></label>
         <label class="field"><span>Tolerância da entrega (min)</span><input class="input" id="delivery-tolerance" type="number" min="5" max="240" value="${data.kitchen?.delivery_tolerance_minutes || 30}"></label>
         <label class="field"><span>Tempo estimado de entrega (min)</span><input class="input" id="delivery-estimate" type="number" min="10" max="180" value="${data.kitchen?.delivery_estimate_minutes || 50}"></label>
+        <label class="field"><span>Taxa de entrega padrão (R$)</span><input class="input" id="delivery-fee" type="number" min="0" max="50" step="0.50" value="${((data.kitchen?.delivery_fee_cents ?? 500) / 100).toFixed(2)}"></label>
       </div>
       <div class="section-label" style="margin-top:14px">Entrega humanizada</div>
       <label class="switch">
@@ -4145,6 +4146,8 @@ document.addEventListener("click", async (event) => {
       const tolerance = parseInt(($("#kitchen-tolerance") || {}).value, 10) || 25;
       const delivery = parseInt(($("#delivery-tolerance") || {}).value, 10) || 30;
       const estimate = parseInt(($("#delivery-estimate") || {}).value, 10) || 50;
+      const feeValue = parseFloat(($("#delivery-fee") || {}).value);
+      const feeCents = Math.max(0, Math.round((Number.isFinite(feeValue) ? feeValue : 5) * 100));
       const requestReference = Boolean(($("#delivery-reference") || {}).checked);
       const requestAccess = Boolean(($("#delivery-access") || {}).checked);
       await run(
@@ -4152,6 +4155,7 @@ document.addEventListener("click", async (event) => {
           tolerance_minutes: tolerance,
           delivery_tolerance_minutes: delivery,
           delivery_estimate_minutes: estimate,
+          delivery_fee_cents: feeCents,
           request_reference: requestReference,
           request_access: requestAccess,
         }),

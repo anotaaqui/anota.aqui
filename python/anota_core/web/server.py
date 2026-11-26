@@ -53,6 +53,7 @@ from ..money import brl_to_cents, cents_to_brl
 from ..notifications import notify_transition, public_base
 from ..orders import address as order_address
 from ..orders import ai as orders_ai
+from ..orders import correction as order_correction
 from ..orders import delivery as order_delivery
 from ..orders import payment_intent as order_payment_intent
 from ..orders import refunds as order_refunds
@@ -1115,6 +1116,25 @@ def simulate_pix(
     return {"ok": True, "transaction_id": transaction_id, "notification": alert}
 
 
+def _correction_loop() -> None:
+    while True:
+        conn = None
+        try:
+            conn = _conn()
+            created = order_correction.alert_issues(conn)
+            if created:
+                print(
+                    f"[correção] {created} total(is) para conferir",
+                    flush=True,
+                )
+        except Exception as error:  # noqa: BLE001
+            print(f"[correção] {str(error)[:120]}", flush=True)
+        finally:
+            if conn is not None:
+                conn.close()
+        time.sleep(60)
+
+
 def _mp_poll_loop() -> None:
     interval = max(5, int(os.environ.get("ANOTA_MP_POLL_SECONDS", "10")))
     while True:
@@ -1526,6 +1546,10 @@ class Handler(BaseHTTPRequestHandler):
                     kitchen_settings.set_delivery_estimate_minutes(
                         conn, int(body.get("delivery_estimate_minutes"))
                     )
+                if body.get("delivery_fee_cents") is not None:
+                    kitchen_settings.set_delivery_fee_cents(
+                        conn, int(body.get("delivery_fee_cents"))
+                    )
                 if body.get("request_reference") is not None:
                     kitchen_settings.set_request_reference(
                         conn, bool(body.get("request_reference"))
@@ -1927,7 +1951,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle|print|address)", path)
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle|print|address|correct)", path)
             if match:
                 order_id, action = match.groups()
                 if action == "transition":
@@ -1957,6 +1981,11 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, {"ok": True, "order": result})
                 elif action == "print":
                     self._json(200, {"ok": True, "job": printing.reprint(conn, order_id)})
+                elif action == "correct":
+                    result = order_correction.correct_order(
+                        conn, order_id, notify=bool(body.get("notify", True))
+                    )
+                    self._json(200, {"ok": True, **result})
                 elif action == "address":
                     payload = dict(body)
                     geocoded = False
@@ -2040,6 +2069,7 @@ def main() -> int:
     conn.close()
 
     threading.Thread(target=_mp_poll_loop, daemon=True).start()
+    threading.Thread(target=_correction_loop, daemon=True).start()
     if os.environ.get("ANOTA_PRINT", "1") != "0":
         threading.Thread(target=printing.worker_loop, daemon=True).start()
     if os.environ.get("ANOTA_AUTO_UPDATE", "1") != "0":

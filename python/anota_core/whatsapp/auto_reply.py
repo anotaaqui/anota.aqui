@@ -283,8 +283,9 @@ def _customer(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any] | None
 
 def _open_order(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any] | None:
     row = conn.execute(
-        """SELECT id, number, status, total_cents, payment_method, payment_status,
-                  discount_cents, address_id, address_pending, fulfillment
+        """SELECT id, number, status, total_cents, subtotal_cents, delivery_fee_cents,
+                  payment_method, payment_status, discount_cents, address_id,
+                  address_pending, fulfillment
            FROM orders
            WHERE customer_id = ? AND status NOT IN ('delivered','picked_up','canceled','refunded')
            ORDER BY created_at DESC LIMIT 1""",
@@ -452,6 +453,12 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
             for item in items
         ],
         "total": cents_to_brl(order["total_cents"]),
+        "subtotal": cents_to_brl(order["subtotal_cents"]),
+        "taxa_entrega": (
+            cents_to_brl(order["delivery_fee_cents"])
+            if order.get("delivery_fee_cents")
+            else None
+        ),
         "desconto": cents_to_brl(order["discount_cents"]),
         "endereco": address_for_order(conn, order["id"]),
         "entrega_pendente": bool(order.get("address_pending")),
@@ -620,21 +627,6 @@ def generate(
     restriction, for_children = _conversation_flags(conn, thread_id, text)
     asking_price = _asking_price(text)
     if kind == "other":
-        if mode == "llm":
-            try:
-                body = _llm_reply(
-                    conn,
-                    thread_id,
-                    customer,
-                    reopening=reopening,
-                    restriction=restriction,
-                    for_children=for_children,
-                    asking_price=asking_price,
-                )
-            except Exception:  # noqa: BLE001
-                body = None
-            if body:
-                return body, "question"
         return None, kind
     if kind == "cancellation":
         return heuristic_reply(conn, customer, text, kind), kind
@@ -763,6 +755,7 @@ STATUS_KEYS = (
     "delivered",
     "canceled",
     "refunded",
+    "correction",
 )
 _IN_FLIGHT: set[str] = set()
 _IN_FLIGHT_LOCK = threading.Lock()
