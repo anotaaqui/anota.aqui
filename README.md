@@ -1,6 +1,6 @@
-# Ponta
+# anota.aqui
 
-> Codinome provisório. Despachante de pedidos local-first para restaurantes: pedido → pagamento confirmado → cozinha → status, com WhatsApp **assistido** (o sistema prepara, o humano envia).
+Despachante de pedidos local-first para restaurantes: pedido → pagamento confirmado → cozinha → status, com WhatsApp **assistido** (o sistema prepara, o humano envia).
 
 ## O que este repositório é
 
