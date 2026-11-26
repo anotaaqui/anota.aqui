@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.7] - 2026-11-26
+
+### Segurança
+- Auditoria de credenciais em todo o histórico (16 commits, todas as tags) e na árvore atual: nenhum token do Mercado Pago, token do GitHub, chave privada ou arquivo `.env`/banco versionado.
+- Novo `python tools/check-secrets.py`, executado no CI, que barra tokens do Mercado Pago, GitHub, chaves privadas e segredos colados em código.
+- Teste de pagador deixou de usar um ID real do Mercado Pago; o fixture passou a usar valor fictício.
+- Histórico do repositório público do site reescrito para usar apenas o contato oficial, sem e-mail no domínio do produto.
+
 ## [0.2.0-dev.6] - 2026-11-26
 
 ### Alterado

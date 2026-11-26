@@ -6,6 +6,12 @@ Abra um relato privado (security advisory) no repositório ou envie e-mail para 
 
 Inclua: versão, sistema, passos de reprodução, impacto e, se houver, prova de conceito mínima.
 
+## Credenciais
+
+- Tokens do Mercado Pago ficam apenas no banco local, cifrados com DPAPI no Windows (`dpapi:`); nunca são versionados nem devolvidos pela API do console.
+- Nenhum segredo é gravado em código, configuração de CI ou variável de ambiente do repositório.
+- `python tools/check-secrets.py` varre os arquivos versionados atrás de tokens do Mercado Pago, GitHub, chaves privadas e segredos colados. Roda no CI a cada push.
+
 ## Invariantes que nunca serão flexibilizados
 
 1. **Não existe envio de mensagem no WhatsApp.** Só `compose` (copiar + inserir). Verificar com `python tools/check-invariants.py`.

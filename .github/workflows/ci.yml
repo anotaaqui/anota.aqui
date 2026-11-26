@@ -45,6 +45,8 @@ jobs:
         run: python tools/validate.py
       - name: invariantes de segurança
         run: python tools/check-invariants.py
+      - name: varredura de credenciais
+        run: python tools/check-secrets.py
 
   spikes:
     runs-on: ubuntu-latest

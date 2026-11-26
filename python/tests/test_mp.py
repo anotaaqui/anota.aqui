@@ -32,7 +32,7 @@ class FakeMercadoPago:
                         "email": "cliente@exemplo.com",
                         "first_name": "Ana",
                         "last_name": "Prado",
-                        "id": "2687712676",
+                        "id": "1000000001",
                         "identification": {"type": "CPF", "number": "12345678909"},
                         "phone": {"area_code": "11", "number": "988887777"},
                     },
@@ -88,7 +88,7 @@ def test_sync_importa_e_vincula_pedido() -> None:
     assert rows["mp_approved"]["payer_document"] == "12345678909"
     assert rows["mp_approved"]["payer_document_type"] == "CPF"
     assert rows["mp_approved"]["payer_phone"] == "11988887777"
-    assert rows["mp_approved"]["payer_id"] == "2687712676"
+    assert rows["mp_approved"]["payer_id"] == "1000000001"
     assert rows["mp_approved"]["payer_bank"] == "Banco Exemplo S.A."
     assert rows["mp_pending"]["order_id"] is None
 
