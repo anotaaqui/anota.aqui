@@ -7,7 +7,6 @@ build/
 # artefatos de spike
 out/
 *.bin
-*.xpi
 *.zip
 
 # logs e segredos

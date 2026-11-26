@@ -25,7 +25,7 @@ export interface ComposeStart {
 
 /**
  * Inicia a composição: valida as guardas do core e marca o item como
- * `inserting`. O DOM (campo vazio, cabeçalho) é validado pela extensão.
+ * `inserting`. O DOM (campo vazio, cabeçalho) é validado pelo cliente local.
  * Nunca envia.
  */
 export function startCompose(db: Database, itemId: string, actor: Actor = "human"): ComposeStart {

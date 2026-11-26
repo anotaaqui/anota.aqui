@@ -14,11 +14,11 @@ Inclua: versão, sistema, passos de reprodução, impacto e, se houver, prova de
 
 ## Invariantes que nunca serão flexibilizados
 
-1. **Não existe envio de mensagem no WhatsApp.** Só `compose` (copiar + inserir). Verificar com `python tools/check-invariants.py`.
+1. **Não existe envio de mensagem no WhatsApp.** Só `compose` (copiar + preencher o campo). Verificar com `python tools/check-invariants.py`.
 2. **Agente não move dinheiro**: `paid_confirmed`, `canceled` e `refunded` exigem ator humano.
 3. **Preço calculado no core**, nunca pelo modelo.
 4. **Sem screenshot** e sem `eval` exposto por padrão.
-5. **Permissões mínimas** na extensão: `https://web.whatsapp.com/*` e o loopback do console (`http://127.0.0.1:8790/*`) no MVP.
+5. **Permissões mínimas**: o Firefox usa perfil dedicado e a porta BiDi só escuta em loopback (`127.0.0.1:9222`).
 
 ## Fora de escopo conhecido
 
@@ -28,4 +28,4 @@ Inclua: versão, sistema, passos de reprodução, impacto e, se houver, prova de
 
 ## Dependências
 
-O companion usa apenas APIs do Bun e da biblioteca padrão no MVP. A extensão não carrega código remoto.
+O companion usa Python e a biblioteca padrão no MVP. A leitura via BiDi não carrega código remoto na página.

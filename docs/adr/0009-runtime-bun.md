@@ -4,7 +4,7 @@
 
 ## Contexto
 
-O produto tem duas linguagens possíveis no core: TypeScript (alinhado com a extensão) ou Python (já disponível na máquina). A ponte extensão ↔ core vive de contratos JSON; divergência de tipos entre os dois lados é a principal fonte de bug nesse tipo de integração.
+O produto tem duas linguagens possíveis no core: TypeScript ou Python (já disponível na máquina). A ponte com o navegador vive de contratos JSON; divergência de tipos entre os dois lados é a principal fonte de bug nesse tipo de integração.
 
 ## Decisão
 
@@ -14,7 +14,7 @@ O produto tem duas linguagens possíveis no core: TypeScript (alinhado com a ext
 - `bun:sqlite` com WAL, síncrono e sem dependência nativa.
 - `bun test` como runner.
 - Possibilidade de binário único no futuro.
-- Mesma linguagem da extensão: um único conjunto de tipos de contrato.
+- Mesma linguagem do navegador: um único conjunto de tipos de contrato.
 
 Instalação: `winget install Oven-sh.Bun` (pacote `Oven-sh.Bun`), PATH de usuário. O `bun.lock` é versionado.
 
@@ -26,5 +26,5 @@ Instalação: `winget install Oven-sh.Bun` (pacote `Oven-sh.Bun`), PATH de usuá
 ## Consequências
 
 - O core depende de APIs do Bun (`bun:sqlite`); trocar de runtime depois exige uma camada de banco.
-- A extensão continua sendo JavaScript puro de navegador, sem bundler no MVP.
+- Os clientes locais continuam em JavaScript puro de navegador, sem bundler no MVP.
 - O CI precisa de Bun para rodar `bun test`.

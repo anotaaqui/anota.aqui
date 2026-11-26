@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Any
 
 from ..ids import uuid7
+from . import contacts
 
 MAX_BODY = 4000
 MAX_BATCH = 80
@@ -82,28 +83,30 @@ def _digits(value: str | None) -> str:
     return re.sub(r"\D", "", value or "")
 
 
-def _parse_sent_at(value: Any, time_text: str | None = None, date_text: str | None = None) -> int:
+def _parse_sent_at(value: Any, time_text: str | None = None, date_text: str | None = None) -> int | None:
+    """Converte o horário recebido em epoch ms.
+
+    Só aceita data completa. Horário sem data é ambíguo (pode ser de ontem) e
+    vira `None`; o ingest grava NULL em vez de inventar "agora".
+    """
     if isinstance(value, (int, float)) and value > 10**11:
         return int(value)
     if isinstance(value, str) and value.isdigit() and len(value) >= 13:
         return int(value)
-    if time_text:
-        stamp = f"{date_text} {time_text}" if date_text else time_text
-        for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S", "%H:%M"):
-            try:
-                parsed = datetime.strptime(stamp, fmt)
-                if fmt == "%H:%M":
-                    now = datetime.now()
-                    parsed = parsed.replace(year=now.year, month=now.month, day=now.day)
-                return int(parsed.timestamp() * 1000)
-            except ValueError:
-                continue
-    return _now()
+    if time_text and date_text:
+        try:
+            parsed = datetime.strptime(f"{date_text} {time_text}", "%d/%m/%Y %H:%M")
+            return int(parsed.timestamp() * 1000)
+        except ValueError:
+            return None
+    return None
 
 
 def _ensure_customer_thread(conn: sqlite3.Connection, contact: dict[str, Any]) -> tuple[sqlite3.Row, sqlite3.Row]:
     name = (contact.get("name") or "").strip() or "Contato WhatsApp"
     digits = _digits(contact.get("phone"))
+    now = _now()
+
     if len(digits) >= 10:
         phone = f"+{digits}"
     else:
@@ -112,7 +115,27 @@ def _ensure_customer_thread(conn: sqlite3.Connection, contact: dict[str, Any]) -
     customer = conn.execute(
         "SELECT * FROM customers WHERE phone_e164 = ?", (phone,)
     ).fetchone()
-    now = _now()
+
+    # O telefone pode aparecer depois que a conversa já foi lida. Nesse caso,
+    # adota o contato temporário do mesmo nome em vez de duplicar o histórico.
+    if customer is None and len(digits) >= 10:
+        proxy = "web:" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:12]
+        temporary = conn.execute(
+            "SELECT * FROM customers WHERE phone_e164 = ?", (proxy,)
+        ).fetchone()
+        if temporary is not None:
+            conn.execute(
+                "UPDATE customers SET phone_e164 = ?, updated_at = ? WHERE id = ?",
+                (phone, now, temporary["id"]),
+            )
+            conn.execute(
+                "UPDATE whatsapp_threads SET phone_e164 = ?, updated_at = ? WHERE customer_id = ?",
+                (phone, now, temporary["id"]),
+            )
+            customer = conn.execute(
+                "SELECT * FROM customers WHERE id = ?", (temporary["id"],)
+            ).fetchone()
+
     if customer is None:
         customer_id = uuid7(now)
         conn.execute(
@@ -150,8 +173,16 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
     stored = 0
     skipped = 0
     now = _now()
+    queue_llm = False
+    try:
+        from ..ai.settings import ready as ai_ready
 
-    for raw in messages[:MAX_BATCH]:
+        queue_llm = ai_ready(conn)
+    except Exception:  # noqa: BLE001
+        queue_llm = False
+    llm_status = "pending" if queue_llm else "none"
+
+    for index, raw in enumerate(messages[:MAX_BATCH]):
         if not isinstance(raw, dict):
             skipped += 1
             continue
@@ -166,21 +197,27 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
                 f"{thread['id']}|{direction}|{body}|{raw.get('sent_at') or ''}".encode("utf-8")
             ).hexdigest()[:24]
 
+        sent_at = _parse_sent_at(raw.get("sent_at"), raw.get("time"), raw.get("date"))
         existing = conn.execute(
-            "SELECT 1 FROM whatsapp_messages WHERE wa_message_id = ?", (wa_id,)
+            "SELECT id, sent_at FROM whatsapp_messages WHERE wa_message_id = ?", (wa_id,)
         ).fetchone()
         if existing:
+            if sent_at and existing["sent_at"] != sent_at:
+                conn.execute(
+                    "UPDATE whatsapp_messages SET sent_at = ? WHERE id = ?",
+                    (sent_at, existing["id"]),
+                )
             skipped += 1
             continue
 
         analysis = classify(body, direction)
-        sent_at = _parse_sent_at(raw.get("sent_at"), raw.get("time"), raw.get("date"))
+        stamp = now + index
         conn.execute(
             """INSERT INTO whatsapp_messages
                (id, thread_id, customer_id, wa_message_id, direction, author, body,
                 kind, sentiment, summary, needs_attention, confidence, source, raw_json,
-                sent_at, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                sent_at, created_at, llm_status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 uuid7(now),
                 thread["id"],
@@ -197,7 +234,8 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
                 "whatsapp-web",
                 json.dumps(raw, ensure_ascii=False)[:4000],
                 sent_at,
-                now,
+                stamp,
+                llm_status,
             ),
         )
         stored += 1
@@ -231,11 +269,17 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
                FROM whatsapp_messages m
                JOIN whatsapp_threads t ON t.id = m.thread_id
                JOIN customers c ON c.id = m.customer_id
-               ORDER BY COALESCE(m.sent_at, m.created_at) DESC
+               ORDER BY COALESCE(m.sent_at, m.created_at) DESC, m.created_at DESC, m.id DESC
                LIMIT 300"""
         )
     ]
-    rows.sort(key=lambda item: item.get("sent_at") or item.get("created_at") or 0)
+    rows.sort(
+        key=lambda item: (
+            item.get("sent_at") or item.get("created_at") or 0,
+            item.get("created_at") or 0,
+            item["id"],
+        )
+    )
 
     threads: dict[str, dict[str, Any]] = {}
     for message in rows:
@@ -243,8 +287,10 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
             message["thread_id"],
             {
                 "id": message["thread_id"],
+                "customer_id": message["customer_id"],
                 "customer": message["customer_name"],
                 "phone": message["phone"],
+                "kind": contacts.get_kind(conn, message["customer_id"]),
                 "count": 0,
                 "attention": 0,
                 "last_at": None,
@@ -255,7 +301,9 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
         )
         thread["count"] += 1
         thread["attention"] += 1 if message["needs_attention"] and message["direction"] == "in" else 0
-        thread["last_at"] = message.get("sent_at") or message.get("created_at")
+        if message.get("sent_at"):
+            thread["last_at"] = message["sent_at"]
+        thread["sort_at"] = message.get("sent_at") or message.get("created_at")
         thread["last_body"] = message["summary"] or message["body"]
         thread["last_kind"] = message["kind"]
         thread["messages"].append(
@@ -270,11 +318,14 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
                 "summary": message["summary"],
                 "needs_attention": bool(message["needs_attention"]),
                 "confidence": message["confidence"],
-                "sent_at": message.get("sent_at") or message.get("created_at"),
+                "classifier": message.get("classifier") or "rules",
+                "llm_status": message.get("llm_status") or "none",
+                "llm_summary": message.get("llm_summary"),
+                "sent_at": message.get("sent_at"),
             }
         )
 
-    ordered = sorted(threads.values(), key=lambda item: item["last_at"] or 0, reverse=True)[:limit]
+    ordered = sorted(threads.values(), key=lambda item: item.get("sort_at") or 0, reverse=True)[:limit]
     for thread in ordered:
         thread["messages"] = thread["messages"][-60:]
 

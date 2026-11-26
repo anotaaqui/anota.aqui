@@ -7,7 +7,7 @@
 - [x] Banco, migrações e repositórios (pedidos, caixa de saída)
 - [x] Pagamentos (Mercado Pago + declaração do administrador)
 - [x] Servidor MCP em Python (caixa de saída, clientes, temas, pagamentos)
-- [ ] Native host em Python
+- [x] Leitura do WhatsApp via WebDriver BiDi no companion
 - [ ] Empacotamento (PyInstaller) e instalador sem Bun
 - [ ] Remover TS após paridade e taguear `v0.2.0`
 
@@ -27,12 +27,12 @@
 - [x] Separação pessoa jurídica/física e categoria obrigatória para CNPJ
 - [x] Importação de cardápio do KiCardápio (mesclar, substituir, duplicar) com imagens
 - [x] Leitura da conversa aberta do WhatsApp Web com triagem por regras no console
-- [ ] Classificação por LLM sobre as mensagens lidas
+- [x] Leitura via WebDriver BiDi e triagem LLM configurável (DeepSeek)
+- [x] Sugestão de resposta com LLM e preenchimento do campo via BiDi
 - [ ] Geração automática do relatório de gastos via API
 - [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos, Gastos)
 - [x] Temas de interface (paleta, textura e tipografia)
 - [ ] Cobrança Pix estática para o modo manual
-- [ ] UI de configuração e cobrança na extensão
 - [ ] Webhook (fora do MVP)
 
 ## F0 — Spikes (em andamento)
@@ -41,13 +41,11 @@
 - [x] DDL inicial + contratos MCP da caixa de saída
 - [x] Spike: renderizador ESC/POS + preview 48 colunas + auto-teste
 - [x] Spike: envio RAW via spooler (dry-run validado; hardware pendente)
-- [x] Spike: composição no campo (fixture 12/12 em Chromium)
 - [x] Verificador do invariante "nunca envia"
-- [ ] Validar composição no Firefox e no WhatsApp Web real (exige sessão logada)
+- [x] Leitura real do WhatsApp Web via BiDi com data completa e telefone
 - [ ] Validar RAW em impressora térmica física (Elgin/Epson/Bematech)
-- [ ] Medir taxa de acerto da detecção de "enviada"
 
-**Portão de saída:** se a inserção no WhatsApp Web for instável, o produto degrada para "somente clipboard" sem perder o fluxo. Se o RAW falhar, cai para TCP 9100.
+**Portão de saída:** se a leitura do WhatsApp Web ficar instável, o produto degrada para entrada manual, sem perder o fluxo. Se o RAW falhar, cai para TCP 9100.
 
 ## F1 — Core
 
@@ -58,13 +56,12 @@
 - [ ] Tools MCP de pedidos, cardápio e impressão
 - [ ] Importação assistida de cardápio
 - [x] Testes de domínio (48 verdes)
-- [x] Host de native messaging (framing e comandos de operador)
-- [x] Binários `anota-core` + `anota-native` com hash
+- [x] Binário `anota-core` com hash
 
 ## F2 — Console + KDS
 
-- [ ] Aba da extensão com views (Outbox · Pedidos · KDS · Cardápio)
-- [ ] Single-flight de composição + estados visuais
+- [x] Console local com views (Visão geral · Pedidos · KDS · Mensagens · Cardápio · Pagamentos)
+- [x] Estados visuais da caixa de saída com "Preparar e copiar"
 - [ ] Gate de pagamento manual
 - [ ] KDS por setor com timers e som
 
@@ -87,6 +84,4 @@
 - [x] Binário único do companion com SHA256 (`bun run build:exe`)
 - [x] Instalador Windows com verificação ponta a ponta (`installer/install.ps1`)
 - [ ] Assinatura Authenticode do binário
-- [ ] Empacotamento e assinatura da extensão (AMO)
-- [ ] Justificativa de `nativeMessaging` para revisão
 - [ ] Repositório público (bloqueado pela checagem de marca)

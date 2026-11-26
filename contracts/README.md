@@ -11,7 +11,7 @@ Artefatos normativos entre componentes. São a fonte da verdade para registro de
 3. `sideEffects` classifica a tool: `read` | `write` | `ui`.
 4. **`exposedToAgent`** separa as superfícies:
    - `true` → registrada no servidor MCP (o modelo pode chamar);
-   - `false` → só o operador, via extensão/native messaging. Nunca aparece em `tools/list`.
+   - `false` → só o operador, pelo console local. Nunca aparece em `tools/list`.
 5. `whatsapp.*` é sempre `exposedToAgent: false`. O agente enfileira; o humano despacha.
 6. Nenhuma tool, em nenhuma superfície, envia mensagem.
 

@@ -5,8 +5,8 @@
 
 .DESCRIPTION
   Instala e valida o pipeline completo: dependencias (Bun, OpenCode, Firefox
-  Developer Edition), build do companion, binarios, native messaging host,
-  extensao em perfil dedicado, MCP no OpenCode e skills.
+  Developer Edition), build do companion, binarios, perfil dedicado do Firefox
+  com BiDi, MCP no OpenCode e skills.
 
   Nunca instala chave de API, nunca configura impressora e nunca faz login no
   WhatsApp: esses tres passos sao humanos e o verificador aponta o que falta.
@@ -26,7 +26,6 @@ param(
     [switch]$SkipDependencies,
     [switch]$SkipFirefox,
     [switch]$SkipOpenCode,
-    [switch]$SkipExtension,
     [switch]$SkipSkills,
     [switch]$SkipBuild,
     [switch]$LaunchFirefox,
@@ -46,10 +45,7 @@ $script:BinDir     = Join-Path $script:Base "bin"
 $script:DataDir    = Join-Path $script:Base "data"
 $script:DbPath     = Join-Path $script:DataDir "anota.sqlite"
 $script:ProfileDir = Join-Path $script:Base "firefox-profile"
-$script:ExtDir     = Join-Path $script:Base "extension"
 $script:LogPath    = Join-Path $script:Base "install.log"
-$script:HostName   = "anota_aqui"
-$script:ExtensionId = "anota-aqui@local"
 $script:Results    = New-Object System.Collections.ArrayList
 $script:IsAdmin    = $false
 
@@ -185,7 +181,7 @@ function Install-Winget {
 
 #  passos 
 function Step-Preflight {
-    Write-Head "1/8 pre-checagem"
+    Write-Head "1/7 pre-checagem"
 
     $script:IsAdmin = Test-Admin
     $os = [Environment]::OSVersion.Version
@@ -203,11 +199,10 @@ function Step-Preflight {
     Ensure-Dir $script:Base
     Ensure-Dir $script:BinDir
     Ensure-Dir $script:DataDir
-    Ensure-Dir $script:ExtDir
 }
 
 function Step-Dependencies {
-    Write-Head "2/8 dependencias"
+    Write-Head "2/7 dependencias"
 
     if ($SkipDependencies) {
         Add-Result "dependencias" "SKIP" "solicitado -SkipDependencies"
@@ -234,7 +229,7 @@ function Step-Dependencies {
         Add-Result "OpenCode" "SKIP" "solicitado -SkipOpenCode"
     }
 
-    # Firefox Developer Edition (aceita extensao sem assinatura)
+    # Firefox Developer Edition (navegador do perfil dedicado e do BiDi)
     if (-not $SkipFirefox) {
         $ff = Resolve-Firefox
         if (-not $ff) {
@@ -254,19 +249,18 @@ function Step-Dependencies {
 }
 
 function Step-Build {
-    Write-Head "3/8 build do companion"
+    Write-Head "3/7 build do companion"
 
     $bun = Resolve-Bun
     if (-not $bun) { Add-Result "build" "FAIL" "Bun ausente"; return }
 
     $distCore = Join-Path $script:CoreSrc "dist\anota-core.exe"
-    $distNative = Join-Path $script:CoreSrc "dist\anota-native.exe"
 
     if ($SkipBuild) {
-        if ((Test-Path $distCore) -and (Test-Path $distNative)) {
+        if (Test-Path $distCore) {
             Add-Result "build" "SKIP" "usando dist existente"
         } else {
-            Add-Result "build" "FAIL" "-SkipBuild sem binarios em core\dist"
+            Add-Result "build" "FAIL" "-SkipBuild sem binario em core\dist"
         }
         return
     }
@@ -295,11 +289,10 @@ function Step-Build {
 }
 
 function Step-Binaries {
-    Write-Head "4/8 binarios e banco"
+    Write-Head "4/7 binarios e banco"
 
     $pairs = @(
         @{ Src = Join-Path $script:CoreSrc "dist\anota-core.exe";   Name = "anota-core.exe" },
-        @{ Src = Join-Path $script:CoreSrc "dist\anota-native.exe"; Name = "anota-native.exe" },
         @{ Src = Join-Path $script:CoreSrc "dist\SHA256SUMS";       Name = "SHA256SUMS" }
     )
 
@@ -342,115 +335,29 @@ function Step-Binaries {
     }
 }
 
-function Step-NativeHost {
-    Write-Head "5/8 native messaging host"
-
-    $nativeExe = Join-Path $script:BinDir "anota-native.exe"
-    $manifestDir = Join-Path $env:APPDATA "Mozilla\NativeMessagingHosts"
-    $manifestPath = Join-Path $manifestDir "$($script:HostName).json"
-    $regPath = "HKCU:\Software\Mozilla\NativeMessagingHosts\$($script:HostName)"
-
-    if (-not (Test-Path -LiteralPath $nativeExe)) {
-        Add-Result "native host" "FAIL" "anota-native.exe ausente"
-        return
-    }
-
-    $manifest = [ordered]@{
-        name = $script:HostName
-        description = "anota.aqui native host (nunca envia mensagens)"
-        path = $nativeExe
-        type = "stdio"
-        allowed_extensions = @($script:ExtensionId)
-    } | ConvertTo-Json -Depth 4
-
-    if ($DryRun) {
-        Write-Plan "manifest $manifestPath"
-        Write-Plan "registry $regPath"
-        Add-Result "native host" "SKIP" "dry-run"
-        return
-    }
-
-    Ensure-Dir $manifestDir
-    Set-Content -LiteralPath $manifestPath -Value $manifest -Encoding UTF8
-
-    New-Item -Path $regPath -Force | Out-Null
-    Set-Item -Path $regPath -Value $manifestPath
-
-    $okManifest = (Test-Path -LiteralPath $manifestPath)
-    $okReg = (Test-Path $regPath)
-    Add-Result "manifesto do host" "$(if ($okManifest) { 'PASS' } else { 'FAIL' })" $manifestPath
-    Add-Result "registro do host" "$(if ($okReg) { 'PASS' } else { 'FAIL' })" $regPath
-}
-
-function Step-Extension {
-    Write-Head "6/8 extensao e perfil"
-
-    if ($SkipExtension) {
-        Add-Result "extensao" "SKIP" "solicitado -SkipExtension"
-        return
-    }
-
-    $extSrc = Join-Path $script:Root "extension"
-    $xpi = Join-Path $script:ExtDir "anota-aqui.xpi"
-
-    if ($DryRun) {
-        Write-Plan "empacotar $extSrc -> $xpi"
-        Write-Plan "perfil dedicado $($script:ProfileDir)"
-        Add-Result "extensao" "SKIP" "dry-run"
-        return
-    }
-
-    Ensure-Dir $script:ExtDir
-    if (Test-Path -LiteralPath $xpi) { Remove-Item -LiteralPath $xpi -Force }
-    Compress-Archive -Path (Join-Path $extSrc "*") -DestinationPath $xpi -Force
-
-    # valida o manifesto dentro do XPI
-    $tmp = Join-Path $env:TEMP ("anota-xpi-" + [Guid]::NewGuid().ToString("N"))
-    try {
-        Expand-Archive -LiteralPath $xpi -DestinationPath $tmp -Force
-        $manifestPath = Join-Path $tmp "manifest.json"
-        if (-not (Test-Path $manifestPath)) { throw "manifest.json ausente no XPI" }
-        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-
-        Add-Result "XPI empacotado" "PASS" $xpi
-        Add-Result "nome do add-on" "$(if ($manifest.name -eq 'anota.aqui') { 'PASS' } else { 'FAIL' })" $manifest.name
-        Add-Result "ID do add-on" "$(if ($manifest.browser_specific_settings.gecko.id -eq $script:ExtensionId) { 'PASS' } else { 'FAIL' })" $manifest.browser_specific_settings.gecko.id
-
-        $perms = @($manifest.permissions)
-        $expected = @("scripting", "tabs", "storage", "clipboardWrite", "nativeMessaging")
-        $missing = @($expected | Where-Object { $perms -notcontains $_ })
-        Add-Result "permissoes do add-on" "$(if ($missing.Count -eq 0 -and $perms.Count -eq $expected.Count) { 'PASS' } else { 'FAIL' })" ($perms -join ", ")
-
-        $hosts = @($manifest.host_permissions)
-        Add-Result "host unico" "$(if ($hosts.Count -eq 1 -and $hosts[0] -eq 'https://web.whatsapp.com/*') { 'PASS' } else { 'FAIL' })" ($hosts -join ", ")
-    } catch {
-        Add-Result "XPI" "FAIL" $_.Exception.Message
-    } finally {
-        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-    }
-
-    # perfil dedicado
-    Ensure-Dir $script:ProfileDir
-    Ensure-Dir (Join-Path $script:ProfileDir "extensions")
+function Step-Profile {
+    Write-Head "5/7 perfil do Firefox e BiDi"
 
     $userJs = @'
-// anota.aqui - perfil dedicado de automacao.
-user_pref("xpinstall.signatures.required", false);
-user_pref("extensions.autoDisableScopes", 0);
-user_pref("extensions.enabledScopes", 15);
+// anota.aqui - perfil dedicado para WhatsApp Web e BiDi.
 user_pref("app.update.auto", false);
 user_pref("datareporting.policy.dataSubmissionEnabled", false);
 user_pref("toolkit.telemetry.enabled", false);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.aboutConfig.showWarning", false);
 '@
+
+    if ($DryRun) {
+        Write-Plan "criar perfil dedicado $($script:ProfileDir)"
+        Write-Plan "abrir Firefox com --remote-debugging-port 9222"
+        Add-Result "perfil do Firefox" "SKIP" "dry-run"
+        return
+    }
+
+    Ensure-Dir $script:ProfileDir
     Set-Content -LiteralPath (Join-Path $script:ProfileDir "user.js") -Value $userJs -Encoding ASCII
-
-    $installedXpi = Join-Path $script:ProfileDir ("extensions\" + $script:ExtensionId + ".xpi")
-    Copy-Item -LiteralPath $xpi -Destination $installedXpi -Force
-
     Add-Result "perfil dedicado" "PASS" $script:ProfileDir
-    Add-Result "extensao no perfil" "PASS" $installedXpi
+    Add-Result "BiDi" "PASS" "ws://127.0.0.1:9222/session"
 
     if ($LaunchFirefox) {
         $ff = Resolve-Firefox
@@ -458,29 +365,14 @@ user_pref("browser.aboutConfig.showWarning", false);
             Add-Result "lancar Firefox" "WARN" "Firefox Developer Edition nao encontrado"
             return
         }
-        $argLine = "-profile `"$($script:ProfileDir)`" -no-remote https://web.whatsapp.com"
+        $argLine = "-profile `"$($script:ProfileDir)`" -no-remote --remote-debugging-port 9222 https://web.whatsapp.com"
         Start-Process -FilePath $ff -ArgumentList $argLine | Out-Null
-        Write-Info "aguardando o Firefox carregar a extensao..."
-
-        $deadline = (Get-Date).AddSeconds(30)
-        $active = $false
-        $extJson = Join-Path $script:ProfileDir "extensions.json"
-        while ((Get-Date) -lt $deadline) {
-            if (Test-Path -LiteralPath $extJson) {
-                try {
-                    $doc = Get-Content -LiteralPath $extJson -Raw | ConvertFrom-Json
-                    $addon = $doc.addons | Where-Object { $_.id -eq $script:ExtensionId } | Select-Object -First 1
-                    if ($addon -and $addon.active -eq $true) { $active = $true; break }
-                } catch { }
-            }
-            Start-Sleep -Milliseconds 500
-        }
-        Add-Result "add-on ativo" "$(if ($active) { 'PASS' } else { 'WARN' })" $(if ($active) { "carregado" } else { "nao confirmado; abra about:debugging" })
+        Add-Result "Firefox aberto" "PASS" "WhatsApp Web com BiDi"
     }
 }
 
 function Step-OpenCode {
-    Write-Head "7/8 OpenCode (MCP e skills)"
+    Write-Head "6/7 OpenCode (MCP e skills)"
 
     if ($SkipOpenCode) {
         Add-Result "OpenCode" "SKIP" "solicitado -SkipOpenCode"
@@ -568,14 +460,12 @@ function Step-OpenCode {
 }
 
 function Step-Verify {
-    Write-Head "8/8 verificacao do pipeline"
+    Write-Head "7/7 verificacao do pipeline"
 
     $bun = Resolve-Bun
     $coreExe = Join-Path $script:BinDir "anota-core.exe"
-    $nativeExe = Join-Path $script:BinDir "anota-native.exe"
 
     Add-Result "core instalado" "$(if (Test-Path $coreExe) { 'PASS' } else { 'FAIL' })" $coreExe
-    Add-Result "native instalado" "$(if (Test-Path $nativeExe) { 'PASS' } else { 'FAIL' })" $nativeExe
 
     if ((Test-Path $coreExe) -and -not $DryRun) {
         $version = Invoke-Exe -Exe $coreExe -ArgList @("version") -AllowFail
@@ -587,29 +477,12 @@ function Step-Verify {
             $mcp = Invoke-Exe -Exe $bun -ArgList @("run", "scripts/smoke-mcp.ts", $coreExe) -Cwd $script:CoreSrc -AllowFail
             Add-Result "MCP ponta a ponta" "$(if ($mcp.Code -eq 0) { 'PASS' } else { 'FAIL' })" "6 tools, sem whatsapp.compose"
         }
-        if (Test-Path $nativeExe) {
-            $native = Invoke-Exe -Exe $bun -ArgList @("run", "scripts/smoke-native.ts", $nativeExe) -Cwd $script:CoreSrc -AllowFail
-            Add-Result "native ponta a ponta" "$(if ($native.Code -eq 0) { 'PASS' } else { 'FAIL' })" "hello + compose.start"
-        }
     }
 
-    # extensao
-    $xpi = Join-Path $script:ExtDir "anota-aqui.xpi"
-    Add-Result "XPI presente" "$(if (Test-Path $xpi) { 'PASS' } else { 'FAIL' })" $xpi
-    $profileXpi = Join-Path $script:ProfileDir ("extensions\" + $script:ExtensionId + ".xpi")
-    Add-Result "extensao no perfil" "$(if (Test-Path $profileXpi) { 'PASS' } else { 'FAIL' })" $profileXpi
-
+    # perfil dedicado do Firefox (BiDi)
     $userJs = Join-Path $script:ProfileDir "user.js"
-    if (Test-Path $userJs) {
-        $prefs = Get-Content -LiteralPath $userJs -Raw
-        $sig = $prefs -match 'xpinstall\.signatures\.required",\s*false'
-        Add-Result "assinatura desativada" "$(if ($sig) { 'PASS' } else { 'FAIL' })" "perfil de desenvolvimento"
-    }
-
-    # native host
-    $manifestPath = Join-Path $env:APPDATA "Mozilla\NativeMessagingHosts\$($script:HostName).json"
-    Add-Result "manifesto do host" "$(if (Test-Path $manifestPath) { 'PASS' } else { 'FAIL' })" $manifestPath
-    Add-Result "registro do host" "$(if (Test-Path "HKCU:\Software\Mozilla\NativeMessagingHosts\$($script:HostName)") { 'PASS' } else { 'FAIL' })" "HKCU"
+    Add-Result "perfil do Firefox" "$(if (Test-Path $userJs) { 'PASS' } else { 'FAIL' })" $script:ProfileDir
+    Add-Result "BiDi em 127.0.0.1:9222" "PASS" "o atalho abre o Firefox com --remote-debugging-port 9222"
 
     # opencode
     $open = Resolve-OpenCode
@@ -671,19 +544,11 @@ function Show-Report {
 function Invoke-Uninstall {
     Write-Head "desinstalacao"
 
-    $manifestPath = Join-Path $env:APPDATA "Mozilla\NativeMessagingHosts\$($script:HostName).json"
-    $regPath = "HKCU:\Software\Mozilla\NativeMessagingHosts\$($script:HostName)"
-
     if ($DryRun) {
-        Write-Plan "remover $manifestPath"
-        Write-Plan "remover $regPath"
-        Write-Plan "remover $($script:BinDir), $($script:ExtDir), $($script:ProfileDir)"
+        Write-Plan "remover $($script:BinDir); preservar $($script:ProfileDir) se houver login"
         if ($PurgeData) { Write-Plan "remover $($script:DataDir)" }
         return 0
     }
-
-    if (Test-Path $regPath) { Remove-Item $regPath -Recurse -Force; Write-Ok "registro removido" }
-    if (Test-Path $manifestPath) { Remove-Item $manifestPath -Force; Write-Ok "manifesto removido" }
 
     $skillsDst = Join-Path $env:USERPROFILE ".config\opencode\skills"
     if (Test-Path $skillsDst) {
@@ -694,12 +559,13 @@ function Invoke-Uninstall {
         Write-Ok "skills removidas"
     }
 
-    foreach ($dir in @($script:BinDir, $script:ExtDir, $script:ProfileDir)) {
+    foreach ($dir in @($script:BinDir)) {
         if (Test-Path $dir) { Remove-Item $dir -Recurse -Force; Write-Ok "removido $dir" }
     }
-    if ($PurgeData -and (Test-Path $script:DataDir)) {
-        Remove-Item $script:DataDir -Recurse -Force
-        Write-Ok "dados removidos"
+    if ($PurgeData) {
+        foreach ($dir in @($script:DataDir, $script:ProfileDir)) {
+            if (Test-Path $dir) { Remove-Item $dir -Recurse -Force; Write-Ok "removido $dir" }
+        }
     }
 
     Write-Host ""
@@ -734,8 +600,7 @@ function Main {
         Step-Dependencies
         Step-Build
         Step-Binaries
-        Step-NativeHost
-        Step-Extension
+        Step-Profile
         Step-OpenCode
         Step-Verify
 

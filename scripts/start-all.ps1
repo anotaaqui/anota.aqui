@@ -7,11 +7,12 @@
 #
 # O que faz:
 #   1. sobe o console Python em 127.0.0.1:8790 (se ainda nao estiver no ar)
-#   2. abre o Firefox com o perfil dedicado do instalador (extensao anota.aqui)
+#   2. abre o Firefox Developer Edition com o perfil dedicado em
+#      %LOCALAPPDATA%\anota.aqui\firefox-profile
 #   3. abre o webapp e o WhatsApp Web em abas
 #
-# A extensao e o native host sao instalados uma vez por installer\install.ps1.
-# Sem esse setup, o console e o WhatsApp abrem, mas a extensao nao estara ativa.
+# O Firefox sobe com --remote-debugging-port 9222. O companion usa WebDriver BiDi
+# nessa porta para ler a conversa aberta do WhatsApp.
 
 [CmdletBinding()]
 param(
@@ -28,7 +29,6 @@ $logDir = Join-Path $base "logs"
 $serverLog = Join-Path $logDir "console.log"
 $serverErr = Join-Path $logDir "console.err.log"
 $profileDir = Join-Path $base "firefox-profile"
-$nativeKey = "HKCU:\Software\Mozilla\NativeMessagingHosts\anota_aqui"
 $consoleUrl = "http://127.0.0.1:$Port/"
 $whatsappUrl = "https://web.whatsapp.com"
 
@@ -74,6 +74,27 @@ function Resolve-Python {
         return @{ Exe = $command.Source; Prefix = @("-3") }
     }
     return $null
+}
+
+function Ensure-Profile {
+    if (Test-Path $profileDir) {
+        return
+    }
+    if ($DryRun) {
+        Write-Step "dry-run: criaria o perfil dedicado em $profileDir"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+    $prefs = @'
+// anota.aqui - perfil dedicado para WhatsApp Web e BiDi.
+user_pref("app.update.auto", false);
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutConfig.showWarning", false);
+'@
+    Set-Content -LiteralPath (Join-Path $profileDir "user.js") -Value $prefs -Encoding ASCII
+    Write-Step "perfil dedicado criado em $profileDir"
 }
 
 function Start-Console {
@@ -159,6 +180,8 @@ function Start-Browser {
         return
     }
 
+    Ensure-Profile
+
     $firefox = Resolve-Firefox
     if (-not $firefox) {
         Write-Step "Firefox nao encontrado; abrindo no navegador padrao"
@@ -169,15 +192,14 @@ function Start-Browser {
         return
     }
 
-    $hasProfile = Test-Path $profileDir
-    $arguments = if ($hasProfile) {
-        "-profile `"$profileDir`" -no-remote `"$consoleUrl`" `"$whatsappUrl`""
+    $arguments = if (Test-Path $profileDir) {
+        "-profile `"$profileDir`" -no-remote --remote-debugging-port 9222 `"$consoleUrl`" `"$whatsappUrl`""
     } else {
-        "`"$consoleUrl`" `"$whatsappUrl`""
+        "--remote-debugging-port 9222 `"$consoleUrl`" `"$whatsappUrl`""
     }
 
     Write-Step ("Firefox: " + $firefox)
-    Write-Step ("perfil com extensao: " + $hasProfile)
+    Write-Step "BiDi: ws://127.0.0.1:9222/session"
 
     if ($DryRun) {
         Write-Step ("dry-run: " + $firefox + " " + $arguments)
@@ -185,21 +207,6 @@ function Start-Browser {
     }
 
     Start-Process -FilePath $firefox -ArgumentList $arguments
-
-    if (-not $hasProfile) {
-        $marker = Join-Path $base ".shortcut-warned"
-        if (-not (Test-Path $marker)) {
-            New-Item -ItemType Directory -Force -Path $base | Out-Null
-            Set-Content -Path $marker -Value (Get-Date -Format o)
-            Show-Message `
-                "O console e o WhatsApp vao abrir, mas o perfil do Firefox com a extensao ainda nao existe.`n`nRode uma vez:`ninstaller\install.ps1 -LaunchFirefox`n`nO instalador cria o perfil dedicado e instala a extensao." `
-                "anota.aqui - configuracao pendente"
-        }
-    }
-
-    if (-not (Test-Path $nativeKey)) {
-        Write-Step "native host nao registrado; a extensao nao conseguira falar com o companion"
-    }
 }
 
 try {

@@ -11,12 +11,11 @@
 |---|---|
 | `python/anota_core/` | Companion: domínio, SQLite, MCP, pagamentos, webapp |
 | `core/` | Implementação TypeScript legada, congelada em `v0.1.0-dev.4` |
-| `core/schema/` | Migrações SQLite numeradas (`001` a `005`) |
+| `core/schema/` | Migrações SQLite numeradas |
 | `contracts/mcp/` | Contratos das tools MCP com `exposedToAgent` |
-| `extension/` | Add-on Firefox MV3: ponte e console |
 | `docs/` | Arquitetura, specs, ADRs, instalação, release |
 | `skills/` | Skills persistidas do OpenCode |
-| `spikes/` | Impressão ESC/POS e composição no navegador |
+| `spikes/` | Impressão ESC/POS |
 | `tools/` | Validadores de schema, contratos e invariantes |
 
 ## Fluxo de branches
@@ -37,7 +36,7 @@
 
 - SemVer com pré-release: `v0.2.0-dev.N`.
 - Tag anotada por marco executável.
-- `VERSION` e `python/anota_core/version.py` andam juntos; a extensão tem versão própria em `extension/manifest.json`.
+- `VERSION` e `python/anota_core/version.py` andam juntos.
 - Binários e `SHA256SUMS` são anexados em Releases (`docs/release.md`).
 
 ## Segredos

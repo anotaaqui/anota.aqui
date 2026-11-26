@@ -1,0 +1,296 @@
+"""Leitura do WhatsApp Web via WebDriver BiDi do Firefox.
+
+O Firefox Developer Edition é iniciado com `--remote-debugging-port 9222`.
+O companion abre uma sessão BiDi, localiza a aba do WhatsApp e avalia um
+extrator no contexto dela. Funciona mesmo com a aba em segundo plano.
+
+Requer `websocket-client`.
+"""
+
+from __future__ import annotations
+
+import atexit
+import json
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+try:
+    import websocket  # type: ignore
+except ImportError:  # pragma: no cover - ambiente sem a dependência
+    websocket = None
+
+from ..db import open_db, transaction
+from . import composer, inbound
+
+_ws_lock = threading.RLock()
+_active_ws: Any = None
+_request_ids = 1000
+_stopping = threading.Event()
+
+
+def _next_request_id() -> int:
+    global _request_ids
+
+    with _ws_lock:
+        _request_ids += 1
+        return _request_ids
+
+EXTRACT_SCRIPT = r"""(() => {
+  const main = document.querySelector('#main');
+  if (!main) return { contact: { name: '', phone: '' }, messages: [] };
+
+  const header = main.querySelector('header');
+  const info = header?.querySelector('[data-testid="conversation-info-header"]') || header;
+  const lines = (info?.innerText || '').split('\n').map((line) => line.trim()).filter(Boolean);
+  const name = lines[0] || '';
+
+  // O telefone não aparece no cabeçalho. Ele está no modelo da conversa,
+  // acessível pelos props do React da linha correspondente na lista.
+  const phoneFromRow = (row) => {
+    if (!row) return '';
+    const key = Object.keys(row).find((item) => item.startsWith('__reactFiber'));
+    if (!key) return '';
+    let fiber = row[key];
+    for (let depth = 0; depth < 6 && fiber; depth++, fiber = fiber.return) {
+      const chat = fiber.memoizedProps?.data?.data;
+      if (!chat) continue;
+      const contact = chat.contact || {};
+      const wid = contact.__x_phoneNumber || contact.phoneNumber || chat.__x_phoneNumber;
+      const user = wid?.user || String(wid?._serialized || '').split('@')[0];
+      if (/^\d{10,15}$/.test(user || '')) return user;
+    }
+    return '';
+  };
+
+  const paneRows = [...document.querySelectorAll('#pane-side [role="row"]')];
+  const chatRow =
+    (name && paneRows.find((row) => (row.innerText || '').startsWith(name))) ||
+    paneRows.find((row) => row.getAttribute('aria-selected') === 'true') ||
+    null;
+  const phone = phoneFromRow(chatRow);
+
+  const mainRect = main.getBoundingClientRect();
+  const mainCenter = mainRect.left + mainRect.width / 2;
+  const byKey = new Map();
+
+  // Cada mensagem renderizada carrega data-pre-plain-text no formato
+  // "[HH:MM, DD/MM/AAAA] Autor: ". É a data completa, não só o horário.
+  for (const node of main.querySelectorAll('[data-pre-plain-text]')) {
+    if (node.closest('[data-testid="msg-notification-container"]')) continue;
+    if (node.closest('[data-testid="system_message"]')) continue;
+    if (node.closest('[data-testid*="quote"]')) continue;
+
+    const holder = node.closest('[data-id]');
+    const waId = holder?.getAttribute('data-id') || undefined;
+    const bubble = node.closest('[data-testid="msg-container"]') || holder || node;
+    const body = (node.innerText || '').replace(/\s+/g, ' ').trim();
+    if (!body) continue;
+
+    const pre = node.getAttribute('data-pre-plain-text') || '';
+    const match = pre.match(/^\[(\d{1,2}):(\d{2}),\s*(\d{2})\/(\d{2})\/(\d{4})\]/);
+    let time;
+    let date;
+    let sentAt;
+    if (match) {
+      const hh = match[1].padStart(2, '0');
+      const mm = match[2];
+      time = `${hh}:${mm}`;
+      date = `${match[3]}/${match[4]}/${match[5]}`;
+      sentAt = new Date(
+        Number(match[5]),
+        Number(match[4]) - 1,
+        Number(match[3]),
+        Number(hh),
+        Number(mm),
+        0,
+        0
+      ).getTime();
+    }
+
+    const row = node.closest('div[role="row"]');
+    let direction = '';
+    if (row?.querySelector('[data-testid="tail-out"]') || node.closest('[data-testid="tail-out"]')) {
+      direction = 'out';
+    } else if (row?.querySelector('[data-testid="tail-in"]') || node.closest('[data-testid="tail-in"]')) {
+      direction = 'in';
+    }
+    if (!direction) {
+      const rect = bubble.getBoundingClientRect();
+      direction = rect.left + rect.width / 2 > mainCenter ? 'out' : 'in';
+    }
+
+    const key = waId || `${direction}|${body}|${sentAt || ''}`;
+    if (byKey.has(key)) continue;
+    byKey.set(key, {
+      wa_id: waId,
+      direction,
+      body: body.slice(0, 4000),
+      author: direction === 'out' ? 'atendente' : name,
+      time,
+      date,
+      sent_at: Number.isFinite(sentAt) ? sentAt : undefined,
+    });
+  }
+
+  return { contact: { name, phone }, messages: [...byKey.values()].slice(-80) };
+})()"""
+
+
+def _decode(value: Any) -> Any:
+    if isinstance(value, dict):
+        kind = value.get("type")
+        if kind == "object":
+            return {key: _decode(item) for key, item in value.get("value", [])}
+        if kind == "array":
+            return [_decode(item) for item in value.get("value", [])]
+        if kind in ("undefined", "null"):
+            return None
+        return value.get("value")
+    return value
+
+
+def _send(ws: Any, request_id: int, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    with _ws_lock:
+        ws.send(json.dumps({"id": request_id, "method": method, "params": params}))
+        while True:
+            data = json.loads(ws.recv())
+            if data.get("id") == request_id:
+                return data
+
+
+def _whatsapp_context(ws: Any) -> str | None:
+    tree = _send(ws, _next_request_id(), "browsingContext.getTree", {})
+    for context in tree.get("result", {}).get("contexts", []):
+        if "web.whatsapp.com" in (context.get("url") or ""):
+            return context.get("context")
+    return None
+
+
+def _evaluate(ws: Any, context: str, script: str = EXTRACT_SCRIPT) -> dict[str, Any] | None:
+    response = _send(
+        ws,
+        _next_request_id(),
+        "script.evaluate",
+        {
+            "expression": script,
+            "target": {"context": context},
+            "awaitPromise": True,
+            "resultOwnership": "none",
+        },
+    )
+    if response.get("type") == "error":
+        return None
+    return _decode(response.get("result", {}).get("result"))
+
+
+def shutdown() -> None:
+    """Encerra a sessão BiDi para não deixar sessão órfã no Firefox."""
+    global _active_ws
+
+    _stopping.set()
+    composer.mark_reader(False)
+    with _ws_lock:
+        ws = _active_ws
+        _active_ws = None
+        if ws is None:
+            return
+        try:
+            _send(ws, _next_request_id(), "session.end", {})
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            ws.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+atexit.register(shutdown)
+
+
+def run_forever(db_path: str | Path) -> None:
+    global _active_ws
+
+    if websocket is None:
+        print("[whatsapp] websocket-client ausente; leitura BiDi desativada", flush=True)
+        composer.mark_reader(False)
+        return
+
+    port = int(os.environ.get("ANOTA_BIDI_PORT", "9222"))
+    url = f"ws://127.0.0.1:{port}/session"
+    last_error = ""
+
+    while not _stopping.is_set():
+        ws = None
+        try:
+            ws = websocket.create_connection(url, timeout=15, suppress_origin=True)
+            _active_ws = ws
+            session = _send(ws, _next_request_id(), "session.new", {"capabilities": {}})
+            if session.get("type") == "error":
+                message = str(session.get("message") or "sessão BiDi indisponível")
+                if message != last_error:
+                    print(f"[whatsapp] BiDi: {message}. Reinicie o Firefox pelo atalho.", flush=True)
+                    last_error = message
+                time.sleep(30)
+                continue
+
+            last_error = ""
+            composer.mark_reader(True)
+            print("[whatsapp] BiDi conectado; lendo a conversa aberta", flush=True)
+            while not _stopping.is_set():
+                context = _whatsapp_context(ws)
+                if context:
+                    composer.process_jobs(
+                        lambda script: _evaluate(ws, context, script),
+                        lambda target: _send(
+                            ws,
+                            _next_request_id(),
+                            "browsingContext.navigate",
+                            {"context": context, "url": target, "wait": "none"},
+                        ),
+                        lambda actions: _send(
+                            ws,
+                            _next_request_id(),
+                            "input.performActions",
+                            {"context": context, "actions": actions},
+                        ),
+                        lambda: _send(
+                            ws,
+                            _next_request_id(),
+                            "browsingContext.activate",
+                            {"context": context},
+                        ),
+                    )
+                    payload = _evaluate(ws, context)
+                    if payload and payload.get("messages"):
+                        conn = open_db(db_path)
+                        try:
+                            with transaction(conn):
+                                result = inbound.ingest(conn, payload)
+                            if result.get("stored"):
+                                customer = (result.get("thread") or {}).get("customer") or "contato"
+                                print(f"[whatsapp] {result['stored']} mensagem(ns) de {customer}", flush=True)
+                        finally:
+                            conn.close()
+                else:
+                    composer.fail_pending("aba do WhatsApp Web não encontrada")
+                time.sleep(3)
+        except Exception as error:  # noqa: BLE001
+            message = str(error)[:160]
+            if message != last_error:
+                print(f"[whatsapp] BiDi erro: {message}", flush=True)
+                last_error = message
+            if not _stopping.is_set():
+                time.sleep(5)
+        finally:
+            composer.mark_reader(False)
+            if ws is not None:
+                try:
+                    _send(ws, _next_request_id(), "session.end", {})
+                    ws.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if _active_ws is ws:
+                _active_ws = None

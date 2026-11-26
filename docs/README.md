@@ -12,8 +12,6 @@
 ## Decisões (ADRs)
 
 - [0001 — Invariante de não-envio](adr/0001-invariante-sem-envio.md)
-- [0002 — Extensão como console](adr/0002-extensao-console.md)
-- [0003 — Native messaging](adr/0003-native-messaging.md)
 - [0004 — SQLite, escritor único](adr/0004-sqlite-escritor-unico.md)
 - [0005 — WhatsApp assistido](adr/0005-whatsapp-assistido.md)
 - [0006 — Impressão RAW](adr/0006-impressao-raw.md)
@@ -24,6 +22,7 @@
 - [0011 — Runtime Python](adr/0011-runtime-python.md)
 - [0012 — Política de pagamento](adr/0012-politica-pagamento.md)
 - [0013 — Console local](adr/0013-console-local.md)
+- [0014 — Leitura via BiDi](adr/0014-leitura-bidi.md)
 
 ## Operação
 

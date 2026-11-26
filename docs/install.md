@@ -14,11 +14,11 @@ powershell -ExecutionPolicy Bypass -File installer\install.ps1 -LaunchFirefox
 # só verificar
 powershell -ExecutionPolicy Bypass -File installer\install.ps1 -VerifyOnly
 
-# desinstalar (mantém dados)
+# desinstalar (mantém dados e o login do WhatsApp)
 powershell -ExecutionPolicy Bypass -File installer\uninstall.ps1
 ```
 
-Flags úteis: `-SkipDependencies`, `-SkipFirefox`, `-SkipOpenCode`, `-SkipExtension`, `-SkipSkills`, `-SkipBuild`, `-VerifyOnly`, `-Uninstall`, `-PurgeData`.
+Flags úteis: `-SkipDependencies`, `-SkipFirefox`, `-SkipOpenCode`, `-SkipSkills`, `-SkipBuild`, `-VerifyOnly`, `-Uninstall`, `-PurgeData`.
 
 ## O que ele faz
 
@@ -26,16 +26,19 @@ Flags úteis: `-SkipDependencies`, `-SkipFirefox`, `-SkipOpenCode`, `-SkipExtens
 |---|---|
 | 1. Pré-checagem | Windows 10+, x64/ARM64, PowerShell 5.1+, detecta privilégio |
 | 2. Dependências | instala **Bun**, **OpenCode** e **Firefox Developer Edition** via winget quando ausentes |
-| 3. Build | `bun install`, gate de migrações/contratos, 48 testes, `build:exe` |
-| 4. Binários | copia `anota-core.exe` e `anota-native.exe` para `%LOCALAPPDATA%\anota.aqui\bin`, confere SHA256 e migra o banco |
-| 5. Native host | manifesto + registro HKCU para o Firefox falar com o companion sem porta |
-| 6. Extensão | empacota o XPI, cria perfil dedicado, desliga exigência de assinatura, instala o add-on |
-| 7. OpenCode | registra o MCP `anota` e instala as skills em `~/.config/opencode/skills` |
-| 8. Verificação | roda MCP e native messaging de verdade, valida XPI, registro, config e skills |
+| 3. Build | `bun install`, gate de migrações/contratos, testes, `build:exe` |
+| 4. Binários | copia `anota-core.exe` para `%LOCALAPPDATA%\anota.aqui\bin`, confere SHA256 e migra o banco |
+| 5. Perfil do Firefox | cria o perfil dedicado em `%LOCALAPPDATA%\anota.aqui\firefox-profile`; o atalho abre com `--remote-debugging-port 9222` |
+| 6. OpenCode | registra o MCP `anota` e instala as skills em `~/.config/opencode/skills` |
+| 7. Verificação | roda o MCP de verdade e valida binário, perfil, config e skills |
 
 ## Por que Firefox Developer Edition
 
-Firefox comum (release) não carrega extensão sem assinatura. O instalador usa **Developer Edition** com um **perfil dedicado** e `xpinstall.signatures.required=false`, sem tocar no seu Firefox do dia a dia. É também a recomendação de segurança do produto: o agente deve operar em um perfil sem os seus logins pessoais.
+O Firefox é o navegador do perfil dedicado e expõe WebDriver BiDi com
+`--remote-debugging-port 9222`, que o companion usa para ler a conversa aberta do
+WhatsApp. A leitura é feita pela porta BiDi. O perfil dedicado também é a
+recomendação de segurança do produto: o agente opera em um perfil sem os seus
+logins pessoais.
 
 ## O que continua manual
 
@@ -51,7 +54,6 @@ O instalador **não** faz e avisa no relatório:
 - Binários: `%LOCALAPPDATA%\anota.aqui\bin`
 - Banco: `%LOCALAPPDATA%\anota.aqui\data\anota.sqlite`
 - Perfil: `%LOCALAPPDATA%\anota.aqui\firefox-profile`
-- XPI: `%LOCALAPPDATA%\anota.aqui\extension\anota-aqui.xpi`
 
 ## Atalho de uso diário
 
@@ -61,7 +63,7 @@ Depois da instalação, crie o atalho da Área de Trabalho:
 powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 ```
 
-Ele inicia o console, abre o Firefox no perfil dedicado com a extensão e carrega o
+Ele inicia o console, abre o Firefox no perfil dedicado com BiDi e carrega o
 webapp e o WhatsApp Web. Detalhes em [Iniciar tudo](start.md).
 
 ## Códigos de saída
@@ -75,5 +77,5 @@ webapp e o WhatsApp Web. Detalhes em [Iniciar tudo](start.md).
 |---|---|
 | winget falha ao instalar Firefox | rode o terminal como administrador |
 | `opencode mcp add` falha | o instalador cria a config se ela ainda não existir; senão, adicione `mcp.servers.anota` manualmente |
-| add-on não ativa | confirme o perfil dedicado e `xpinstall.signatures.required=false` em `about:config` |
-| native host não conecta | confira o registro `HKCU\Software\Mozilla\NativeMessagingHosts\anota_aqui` e o caminho em `%APPDATA%\Mozilla\NativeMessagingHosts\anota_aqui.json` |
+| leitura não aparece | confirme o Firefox aberto pelo atalho e a porta 9222 em `127.0.0.1` |
+| sessão BiDi travada | feche o Firefox e abra de novo pelo atalho; a sessão é encerrada junto |

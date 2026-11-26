@@ -54,6 +54,5 @@ Antes de tornar público:
 
 ## Versionamento de release
 
-- `VERSION` e `core/src/version.ts` andam juntos.
-- Extensão tem versão própria em `extension/manifest.json`.
-- Tag por marco executável (`v0.1.0-dev.N`), anotada.
+- `VERSION` e `python/anota_core/version.py` andam juntos.
+- Tag por marco executável (`v0.2.0-dev.N`), anotada.

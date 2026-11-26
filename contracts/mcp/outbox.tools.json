@@ -290,7 +290,7 @@
     },
     {
       "name": "whatsapp.compose",
-      "description": "OPERADOR. Copia e insere no campo da conversa. Nunca envia. Requer gesto humano na extensão.",
+      "description": "OPERADOR. Copia e prepara o texto para o campo da conversa. Nunca envia. Requer confirmação humana.",
       "sideEffects": "ui",
       "exposedToAgent": false,
       "inputSchema": {

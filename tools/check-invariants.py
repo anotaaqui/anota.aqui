@@ -2,56 +2,46 @@
 """Verifica os invariantes de segurança do produto.
 
 1. O módulo do WhatsApp não contém caminho de envio.
-2. O manifesto pede permissões mínimas.
-3. Nenhum módulo da extensão lê o clipboard.
+2. Nenhum código lê o clipboard.
+3. Nenhum link abre o WhatsApp com texto pré-preenchido.
 
 Uso: python tools/check-invariants.py
 Exit code 1 se qualquer invariante falhar.
 """
 from __future__ import annotations
 
-import json
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WHATSAPP_DIR = ROOT / "extension" / "src" / "whatsapp"
-SRC_DIR = ROOT / "extension" / "src"
-MANIFEST = ROOT / "extension" / "manifest.json"
+WHATSAPP_DIR = ROOT / "python" / "anota_core" / "whatsapp"
+PY_SRC_DIR = ROOT / "python" / "anota_core"
+TS_SRC_DIR = ROOT / "core" / "src"
 
-# Padrões proibidos no módulo de composição: qualquer um deles abriria caminho de envio.
+# Padrões proibidos no módulo de WhatsApp: qualquer um abriria caminho de envio.
 FORBIDDEN_IN_WHATSAPP = {
     "KeyboardEvent": r"\bKeyboardEvent\b",
     "keydown": r"\bkeydown\b",
     "keypress": r"\bkeypress\b",
     "keyup": r"\bkeyup\b",
+    "dispatchEvent": r"\bdispatchEvent\s*\(",
     "form.submit()": r"\.submit\s*\(",
     "requestSubmit": r"\brequestSubmit\b",
     "element.click()": r"\.click\s*\(",
+    "input.dispatchKeyEvent": r"\bdispatchKeyEvent\b",
     "clipboard.read": r"clipboard\.read(?:Text)?\b",
     "readText()": r"\breadText\s*\(",
     "text= na URL": r"[?&]text=",
+    "wa.me": r"\bwa\.me\b",
 }
 
-EXPECTED_PERMISSIONS = {
-    "scripting",
-    "tabs",
-    "storage",
-    "clipboardWrite",
-    "nativeMessaging",
-}
-EXPECTED_HOSTS = ["https://web.whatsapp.com/*", "http://127.0.0.1:8790/*"]
-FORBIDDEN_PERMISSIONS = {
-    "cookies",
-    "debugger",
-    "history",
-    "downloads",
-    "webRequest",
-    "clipboardRead",
-    "management",
-    "proxy",
-}
+# Links que abrem conversa com texto já preenchido.
+FORBIDDEN_URLS = (
+    "web.whatsapp.com/send?text=",
+    "api.whatsapp.com/send?text=",
+    "wa.me/?text=",
+)
 
 failures: list[str] = []
 
@@ -68,13 +58,14 @@ def ok(msg: str) -> None:
 def strip_comments(source: str) -> str:
     source = re.sub(r"/\*.*?\*/", "", source, flags=re.S)
     source = re.sub(r"(?<!:)//[^\n]*", "", source)
+    source = re.sub(r"#(?!\s*type:)[^\n]*", "", source)
     return source
 
 
 def check_whatsapp_module() -> None:
-    files = sorted(WHATSAPP_DIR.glob("*.js"))
+    files = sorted(WHATSAPP_DIR.glob("*.py"))
     if not files:
-        fail("nenhum módulo em extension/src/whatsapp")
+        fail("nenhum módulo em python/anota_core/whatsapp")
         return
 
     for path in files:
@@ -87,23 +78,15 @@ def check_whatsapp_module() -> None:
                 if regex.search(line):
                     fail(f"{path.name}:{number}: padrão proibido '{label}'")
 
-        # nenhuma função exportada pode se chamar send/submit
-        for match in re.finditer(r"export\s+(?:async\s+)?function\s+(\w+)", code):
-            name = match.group(1)
-            if re.search(r"send|submit|enviar", name, re.I):
-                fail(f"{path.name}: exporta função de envio '{name}'")
-
-        for match in re.finditer(r"export\s+const\s+(\w+)", code):
-            name = match.group(1)
-            if re.search(r"send|submit|enviar", name, re.I):
-                fail(f"{path.name}: exporta símbolo de envio '{name}'")
+        for match in re.finditer(r"^def\s+(send|enviar|submit)\w*", code, re.M):
+            fail(f"{path.name}: define função de envio '{match.group(1)}'")
 
     ok(f"{len(files)} módulo(s) de WhatsApp sem caminho de envio")
 
 
 def check_no_clipboard_read() -> None:
     offenders = []
-    for path in sorted(SRC_DIR.rglob("*.js")):
+    for path in sorted(PY_SRC_DIR.rglob("*.py")):
         code = strip_comments(path.read_text(encoding="utf-8"))
         if re.search(r"clipboard\.read|readText\s*\(", code):
             offenders.append(str(path.relative_to(ROOT)))
@@ -113,56 +96,49 @@ def check_no_clipboard_read() -> None:
         ok("nenhuma leitura de clipboard")
 
 
-def check_manifest() -> None:
-    try:
-        data = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        fail(f"manifesto ilegível: {exc}")
+def check_composer_sem_envio() -> None:
+    path = WHATSAPP_DIR / "composer.py"
+    if not path.exists():
+        fail("composer.py ausente")
         return
+    code = strip_comments(path.read_text(encoding="utf-8"))
+    proibidos = {
+        "tecla Enter": r"[\"'](?:Enter|Return|NumpadEnter)[\"']",
+        "código Enter": r"\\ue007",
+        "submit": r"\.submit\s*\(",
+        "requestSubmit": r"\brequestSubmit\b",
+        "click": r"\.click\s*\(",
+    }
+    for label, pattern in proibidos.items():
+        if re.search(pattern, code, re.I):
+            fail(f"composer.py contém '{label}'")
+    if re.search(r"^def\s+(send|enviar|submit)\w*", code, re.M):
+        fail("composer.py define função de envio")
+    ok("preenchimento do campo sem tecla de envio")
 
-    if data.get("name") != "anota.aqui":
-        fail(f"nome do add-on inesperado: {data.get('name')!r}")
 
-    permissions = set(data.get("permissions", []))
-    if permissions != EXPECTED_PERMISSIONS:
-        fail(f"permissões divergentes: {sorted(permissions)}")
+def check_no_prefilled_links() -> None:
+    roots = [PY_SRC_DIR, TS_SRC_DIR]
+    offenders = []
+    for root in roots:
+        for pattern in ("*.py", "*.ts", "*.js"):
+            for path in root.rglob(pattern):
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                for needle in FORBIDDEN_URLS:
+                    if needle in text:
+                        offenders.append(f"{path.relative_to(ROOT)}: {needle}")
+    if offenders:
+        fail(f"link de envio no código: {offenders}")
     else:
-        ok(f"permissões mínimas: {sorted(permissions)}")
-
-    hosts = data.get("host_permissions", [])
-    if hosts != EXPECTED_HOSTS:
-        fail(f"host_permissions divergentes: {hosts}")
-    else:
-        ok(f"hosts permitidos: {hosts}")
-
-    leaked = permissions & FORBIDDEN_PERMISSIONS
-    if leaked:
-        fail(f"permissões proibidas: {sorted(leaked)}")
-
-    blob = json.dumps(data)
-    for needle in ("<all_urls>", "cookies", "debugger"):
-        if needle in blob:
-            fail(f"manifesto contém '{needle}'")
-
-    background = data.get("background", {})
-    if background.get("service_worker"):
-        fail("MV3 no Firefox usa background.scripts (event page), não service_worker")
-    if not background.get("scripts"):
-        fail("background.scripts ausente")
-
-    minimum = data.get("browser_specific_settings", {}).get("gecko", {}).get("strict_min_version", "0")
-    try:
-        if float(minimum) < 128:
-            fail(f"strict_min_version {minimum} < 128 (world MAIN e MV3 moderno)")
-    except ValueError:
-        pass
+        ok("nenhum link de WhatsApp com texto pré-preenchido")
 
 
 def main() -> int:
     print("== invariantes ==")
     check_whatsapp_module()
+    check_composer_sem_envio()
     check_no_clipboard_read()
-    check_manifest()
+    check_no_prefilled_links()
 
     print()
     if failures:

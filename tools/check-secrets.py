@@ -44,7 +44,7 @@ ALLOWED = {
 
 SKIP_SUFFIXES = (
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf",
-    ".woff", ".woff2", ".ttf", ".zip", ".xpi", ".bin",
+    ".woff", ".woff2", ".ttf", ".zip", ".bin",
 )
 
 

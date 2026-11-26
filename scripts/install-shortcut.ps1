@@ -37,7 +37,7 @@ $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $powershell
 $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$launcher`""
 $shortcut.WorkingDirectory = $repo
-$shortcut.Description = "Inicia o console, o Firefox com a extensao e o WhatsApp Web"
+$shortcut.Description = "Inicia o console, o Firefox com BiDi e o WhatsApp Web"
 if (Test-Path $icon) {
     $shortcut.IconLocation = "$icon,0"
 }

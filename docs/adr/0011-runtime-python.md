@@ -4,15 +4,14 @@
 
 ## Contexto
 
-O maintainer é desenvolvedor sênior em Python e precisa supervisionar, revisar e propor melhorias no núcleo. O companion é majoritariamente I/O local: SQLite, máquina de estados, preço, fila de impressão, MCP e native messaging. O TypeScript foi escolhido para compartilhar tipos com a extensão, mas essa vantagem é fraca porque o contrato JSON é a fonte da verdade e o MCP é gerado a partir dele.
+O maintainer é desenvolvedor sênior em Python e precisa supervisionar, revisar e propor melhorias no núcleo. O companion é majoritariamente I/O local: SQLite, máquina de estados, preço, fila de impressão, MCP e leitura do WhatsApp. O TypeScript foi escolhido para compartilhar tipos com o navegador, mas essa vantagem é fraca porque o contrato JSON é a fonte da verdade e o MCP é gerado a partir dele.
 
 ## Decisão
 
-O **companion** (domínio, banco, MCP, native host, impressão, CLI) passa a ser **Python 3.11+**, empacotado com PyInstaller/Nuitka em binário único.
+O **companion** (domínio, banco, MCP, leitura via BiDi, impressão, CLI) passa a ser **Python 3.11+**, empacotado com PyInstaller/Nuitka em binário único.
 
 Permanecem como estão:
 
-- **Extensão Firefox**: JavaScript (WebExtension).
 - **Schema SQLite**: `core/schema/*.sql`, sem alteração.
 - **Contratos MCP**: `contracts/mcp/*.json`, sem alteração.
 - **Skills**: Markdown.
@@ -31,8 +30,8 @@ Permanecem como estão:
 1. Congelar o TS na tag `v0.1.0-dev.4` como referência.
 2. Portar os testes primeiro (paridade = especificação).
 3. Portar o domínio puro (IDs, dinheiro, FSM).
-4. Portar banco, repositórios, serviço de composição.
-5. Portar MCP e native host, mantendo os smoke tests.
+4. Portar banco, repositórios e outbox.
+5. Portar MCP e a leitura BiDi, mantendo os smoke tests.
 6. Rodar o core em Python contra um banco criado pelo TS para provar compatibilidade do schema.
 7. Trocar binários e instalador; remover Bun; taguear `v0.2.0`.
 

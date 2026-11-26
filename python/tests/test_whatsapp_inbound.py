@@ -1,5 +1,5 @@
 from anota_core.db import make_test_db
-from anota_core.whatsapp import inbound
+from anota_core.whatsapp import contacts, inbound
 
 
 def payload() -> dict:
@@ -82,6 +82,111 @@ def test_ingest_cria_conversa_e_classifica() -> None:
     assert again["stored"] == 0
     assert again["skipped"] == 5
     assert conn.execute("SELECT COUNT(*) AS n FROM whatsapp_messages").fetchone()["n"] == 5
+    conn.close()
+
+
+def test_ordem_usa_data_completa_nao_so_horario() -> None:
+    conn = make_test_db()
+    payload = {
+        "contact": {"name": "Ordem", "phone": "5521999999999"},
+        "messages": [
+            {"wa_id": "o3", "direction": "in", "body": "hoje 12:39", "time": "12:39", "date": "26/11/2026"},
+            {"wa_id": "o1", "direction": "in", "body": "ontem 14:50", "time": "14:50", "date": "25/11/2026"},
+            {"wa_id": "o2", "direction": "in", "body": "hoje 12:38", "time": "12:38", "date": "26/11/2026"},
+        ],
+    }
+    inbound.ingest(conn, payload)
+    data = inbound.overview(conn)
+    bodies = [message["body"] for message in data["threads"][0]["messages"]]
+    assert bodies == ["ontem 14:50", "hoje 12:38", "hoje 12:39"]
+    conn.close()
+
+
+def test_horario_sem_data_nao_vira_agora() -> None:
+    conn = make_test_db()
+    payload = {
+        "contact": {"name": "Sem data", "phone": "5521977776666"},
+        "messages": [
+            {"wa_id": "s1", "direction": "in", "body": "mensagem antiga", "time": "12:37"},
+        ],
+    }
+    inbound.ingest(conn, payload)
+    assert inbound._parse_sent_at(None, "12:37", None) is None
+    message = inbound.overview(conn)["threads"][0]["messages"][0]
+    assert message["sent_at"] is None
+    conn.close()
+
+
+def test_horario_completo_substitui_data_errada() -> None:
+    conn = make_test_db()
+    contact = {"name": "Correcao", "phone": "5521966665555"}
+    inbound.ingest(
+        conn,
+        {
+            "contact": contact,
+            "messages": [{"wa_id": "c1", "direction": "in", "body": "antiga", "time": "22:38"}],
+        },
+    )
+    inbound.ingest(
+        conn,
+        {
+            "contact": contact,
+            "messages": [
+                {
+                    "wa_id": "c1",
+                    "direction": "in",
+                    "body": "antiga",
+                    "time": "22:38",
+                    "date": "25/11/2026",
+                }
+            ],
+        },
+    )
+    message = inbound.overview(conn)["threads"][0]["messages"][0]
+    assert message["sent_at"] is not None
+    assert inbound.overview(conn)["threads"][0]["count"] == 1
+    conn.close()
+
+
+def test_telefone_descoberto_depois_adota_contato_temporario() -> None:
+    conn = make_test_db()
+    name = "Thalita Linda"
+    inbound.ingest(
+        conn,
+        {
+            "contact": {"name": name, "phone": ""},
+            "messages": [{"wa_id": "p1", "direction": "in", "body": "Oi", "date": "26/11/2026", "time": "12:37"}],
+        },
+    )
+    inbound.ingest(
+        conn,
+        {
+            "contact": {"name": name, "phone": "5521980312450"},
+            "messages": [{"wa_id": "p2", "direction": "in", "body": "Pedido", "date": "26/11/2026", "time": "12:38"}],
+        },
+    )
+    data = inbound.overview(conn)
+    assert len(data["threads"]) == 1
+    thread = data["threads"][0]
+    assert thread["phone"] == "+5521980312450"
+    assert thread["customer"] == name
+    assert thread["count"] == 2
+    conn.close()
+
+
+def test_tipo_de_contato_padrao_e_persistente() -> None:
+    conn = make_test_db()
+    assert contacts.get_kind(conn, "cus_x") == "unknown"
+    assert contacts.set_kind(conn, "cus_x", "supplier") == "supplier"
+    assert contacts.get_kind(conn, "cus_x") == "supplier"
+    assert contacts.set_kind(conn, "cus_x", "unknown") == "unknown"
+    assert contacts.get_kind(conn, "cus_x") == "unknown"
+    try:
+        contacts.set_kind(conn, "cus_x", "invalido")
+    except contacts.ContactKindError:
+        pass
+    else:
+        raise AssertionError("deveria recusar tipo inválido")
     conn.close()
 
 

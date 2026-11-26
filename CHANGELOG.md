@@ -5,10 +5,32 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.20] - 2026-11-26
+
+### Adicionado
+- **Sugestão de resposta com LLM** (DeepSeek) na conversa: texto editável, com gerar outra, descartar e **Usar e preencher**.
+- **Copiar** e **Colar no WhatsApp** separados: o primeiro copia o texto; o segundo ativa a aba do WhatsApp e envia Ctrl+V sem mexer no clipboard.
+- **Preenchimento do campo do WhatsApp Web via BiDi**: navega até a conversa pelo telefone, ativa a aba, foca o campo e cola; tenta de novo se a aba perder o foco. Sem apertar Enter.
+- **Atualização das conversas a cada 3 s** no console, preservando a rolagem e o texto em edição.
+- **Resposta heurística de cardápio** com todas as categorias e itens ativos, descrições, preços e destaque para o contexto da conversa; funciona sem LLM.
+- **Tipo de contato** (cliente, fornecedor, outro): somente clientes recebem sugestão, cardápio e detecção de pedido.
+- **Detecção de pedido** com itens, quantidades, observações (sem cebola, adicionais), repetição de pedido antigo, desconto e total calculados no companion; a LLM nunca informa preço.
+- Leitura da **data completa** de cada mensagem por `data-pre-plain-text`, corrigindo a ordem de mensagens antigas.
+- **Nome e telefone do contato** lidos do cabeçalho e do modelo da conversa, com adoção de contato temporário quando o telefone aparece depois.
+- Migração 012 com `ai_settings` e colunas de triagem por LLM.
+
+### Alterado
+- Leitura do WhatsApp Web feita só pelo companion via **WebDriver BiDi**; o fluxo antigo de injeção no navegador foi removido do repositório e do instalador.
+- O atalho e o instalador abrem o Firefox com `--remote-debugging-port 9222`.
+- Ajustes passa a se chamar **Triagem e respostas com LLM**.
+
+### Verificação
+- 104 testes Python, 41 TypeScript, schema 12; invariantes e varredura de credenciais verdes.
+
 ## [0.2.0-dev.19] - 2026-11-26
 
 ### Adicionado
-- **Leitura da conversa aberta do WhatsApp Web** pela extensão 0.1.1, com envio para `POST /api/whatsapp/ingest` no console local.
+- **Leitura da conversa aberta do WhatsApp Web** pelo companion local, com ingest em `POST /api/whatsapp/ingest`.
 - Tabela `whatsapp_messages` e triagem por regras: pedido, pagamento, dúvida, reclamação, saudação e outro, com sentimento, confiança, resumo e fila de atenção.
 - Aba **Conversas** em Mensagens, com histórico da conversa, badges de classificação e contador de atenção.
 - Migração 011.
@@ -50,7 +72,6 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 - Repositório renomeado no GitHub para **`zionfm/anota.aqui`**. Remote local e documentação apontam para a nova URL; links antigos são redirecionados pelo GitHub.
-- Identificadores técnicos permanecem estáveis: ID da extensão `anota-aqui@local`, XPI `anota-aqui.xpi` e native host `anota_aqui`.
 
 ### Verificação
 - 73 testes Python, 48 TypeScript, schema 9; CI e varredura de credenciais verdes.
@@ -58,7 +79,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 ## [0.2.0-dev.15] - 2026-11-26
 
 ### Adicionado
-- **Atalho `anota.aqui` na Área de Trabalho** e launcher `scripts/start-all.ps1`: sobe o console, abre o Firefox no perfil dedicado com a extensão e carrega o webapp e o WhatsApp Web.
+- **Atalho `anota.aqui` na Área de Trabalho** e launcher `scripts/start-all.ps1`: sobe o console, abre o Firefox no perfil dedicado e carrega o webapp e o WhatsApp Web.
 - `scripts/install-shortcut.ps1` (cria o atalho com ícone da marca), `scripts/make-icon.py` (`site/assets/anota.ico`) e `start.cmd` para execução manual.
 - `docs/start.md` com flags, logs, pré-requisitos e solução de problemas.
 
@@ -216,7 +237,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 ## [0.1.0-dev.4] - 2026-11-26
 
 ### Adicionado
-- **Instalador Windows** (`installer/install.ps1`) com 8 etapas: pré-checagem, dependências via winget, build, binários com hash, native host, extensão em perfil dedicado, MCP/skills no OpenCode e verificação ponta a ponta.
+- **Instalador Windows** (`installer/install.ps1`) com etapas de pré-checagem, dependências via winget, build, binários com hash, perfil dedicado do Firefox, MCP/skills no OpenCode e verificação ponta a ponta.
 - Modos `-DryRun`, `-VerifyOnly`, `-Uninstall`, `-LaunchFirefox` e flags de corte por etapa.
 - Cinco **skills** operacionais: triagem, pagamento, status de entrega, cadastro de cliente e despacho assistido.
 - `docs/install.md` com o que é automático, o que é humano e solução de problemas.
@@ -228,11 +249,9 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 - **Servidor MCP** sobre stdio (JSON-RPC por linha): `initialize`, `tools/list`, `tools/call`, `ping`.
 - Contratos com `exposedToAgent`: o MCP registra só 6 tools de agente; `whatsapp.*` nunca chega ao modelo.
 - `customers.ensure` e `outbox.edit` no contrato e no core.
-- **Native messaging host** com framing `uint32 LE + JSON`, comandos `hello`, `outbox.list`, `themes.list`, `compose.start/finish`, `mark_sent`.
 - `core/src/whatsapp/service.ts`: guardas de composição no core (estado, tema, telefone) e transições humanas.
-- Binários `anota-core.exe` (CLI + `mcp`) e `anota-native.exe`, ambos com SHA256 em `dist/SHA256SUMS`.
-- Instalador do host (`core/scripts/install-native-host.ps1`) e smoke tests dos dois executáveis.
-- 48 testes verdes (8 arquivos), incluindo transporte real stdio de MCP e native messaging.
+- Binário `anota-core.exe` (CLI + `mcp`) com SHA256 em `dist/SHA256SUMS`.
+- 48 testes verdes (8 arquivos), incluindo transporte real stdio de MCP.
 
 ## [0.1.0-dev.2] - 2026-11-26
 
@@ -256,7 +275,6 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 - Modelo de dados SQLite em 32 tabelas STRICT, com 6 temas semeados e eventos append-only.
 - Contratos das 8 tools MCP da caixa de saída e do WhatsApp — nenhuma com verbo de envio.
 - Spike de impressão ESC/POS: preview de 48 colunas, CP850 com fallback, roteamento por setor, auto-teste e envio RAW via `winspool`.
-- Spike de composição: `compose-core`/`compose-dom` com guardas, fixture auto-testável e validação no navegador (12/12).
-- Extensão Firefox MV3 com permissões mínimas (`https://web.whatsapp.com/*` apenas).
+- Spike de composição: `compose-core`/`compose-dom` com guardas e fixture auto-testável no navegador (12/12).
 - Gates: `tools/validate.py` (schema + contratos) e `tools/check-invariants.py` (sem envio, sem leitura de clipboard, manifesto mínimo).
 

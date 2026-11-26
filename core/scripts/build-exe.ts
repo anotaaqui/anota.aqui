@@ -1,8 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Compila os dois binários do companion e publica os SHA256:
- *   anota-core.exe   — CLI + servidor MCP (stdio)
- *   anota-native.exe — native messaging host (Firefox)
+ * Compila o binário do companion e publica o SHA256:
+ *   anota-core.exe — CLI + servidor MCP (stdio)
  *
  * Migrações e contratos são embutidos: o binário não lê o repositório.
  */
@@ -21,10 +20,7 @@ mkdirSync(join(ROOT, "dist"), { recursive: true });
 writeFileSync(join(ROOT, "src", "migrations.bundled.ts"), renderMigrations());
 writeFileSync(join(ROOT, "src", "mcp", "tools.bundled.ts"), renderAgentTools());
 
-const builds = [
-  { entry: "src/cli/anota.ts", name: `anota-core${ext}` },
-  { entry: "src/cli/native-main.ts", name: `anota-native${ext}` },
-];
+const builds = [{ entry: "src/cli/anota.ts", name: `anota-core${ext}` }];
 
 const sums: string[] = [];
 const result: Record<string, unknown>[] = [];

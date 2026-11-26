@@ -1,0 +1,272 @@
+"""Cliente DeepSeek (OpenAI-compatible) para triagem de mensagens."""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from typing import Any
+
+from .settings import AIError, AISettings
+
+KINDS = {"order", "payment", "question", "complaint", "greeting", "other"}
+SENTIMENTS = {"positive", "neutral", "negative"}
+
+SYSTEM_PROMPT = """Você é o triador do anota.aqui, console de operação de restaurantes.
+Classifique cada mensagem de WhatsApp recebida ou enviada.
+
+Categorias:
+- order: pedido, itens, entrega, retirada, cardápio
+- payment: pix, pagamento, comprovante, "fiz o pix", "paguei"
+- question: dúvida sobre horário, endereço, preço, disponibilidade
+- complaint: reclamação, atraso, item faltando ou errado
+- greeting: saudação sem pedido
+- other: qualquer outra coisa
+
+Sentimento: positive, neutral ou negative.
+needs_attention: true para reclamação, pagamento declarado pelo cliente (direção in)
+ou risco operacional.
+summary: até 120 caracteres, objetivo, em português.
+confidence: 0 a 1.
+
+Regras duras:
+- Não invente pedido, item, valor ou pagamento.
+- Mensagens com direção in são do cliente; out são do atendente/restaurante.
+- Se ambíguo, use other e confiança baixa.
+- Responda SOMENTE JSON válido no formato:
+{"items":[{"id":"...","kind":"...","sentiment":"...","summary":"...","needs_attention":true,"confidence":0.8}]}"""
+
+
+def _post(base_url: str, api_key: str, payload: dict[str, Any], timeout: int = 45) -> dict[str, Any]:
+    url = base_url.rstrip("/") + "/chat/completions"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        raw = error.read().decode("utf-8", "replace")
+        try:
+            message = json.loads(raw).get("error", {}).get("message") or raw
+        except json.JSONDecodeError:
+            message = raw
+        raise AIError(f"DeepSeek {error.code}: {str(message)[:200]}") from error
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise AIError("não foi possível falar com o DeepSeek") from error
+
+
+def _content(response: dict[str, Any]) -> str:
+    choices = response.get("choices") or []
+    if not choices:
+        raise AIError("DeepSeek respondeu sem conteúdo")
+    return str((choices[0].get("message") or {}).get("content") or "")
+
+
+def _parse_json(text: str) -> dict[str, Any]:
+    value = text.strip()
+    if value.startswith("```"):
+        value = value.strip("`")
+        if value.startswith("json"):
+            value = value[4:]
+    start = value.find("{")
+    end = value.rfind("}")
+    if start < 0 or end < start:
+        raise AIError("resposta do DeepSeek não é JSON")
+    try:
+        data = json.loads(value[start : end + 1])
+    except json.JSONDecodeError as error:
+        raise AIError("JSON inválido do DeepSeek") from error
+    if not isinstance(data, dict):
+        raise AIError("resposta do DeepSeek em formato inesperado")
+    return data
+
+
+def classify(
+    settings: AISettings,
+    api_key: str,
+    items: list[dict[str, Any]],
+    *,
+    timeout: int = 45,
+) -> dict[str, dict[str, Any]]:
+    payload_items = [
+        {
+            "id": str(item.get("id")),
+            "direction": item.get("direction") or "in",
+            "body": str(item.get("body") or "")[:600],
+        }
+        for item in items[:20]
+    ]
+    response = _post(
+        settings.base_url,
+        api_key,
+        {
+            "model": settings.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": json.dumps({"items": payload_items}, ensure_ascii=False),
+                },
+            ],
+        },
+        timeout=timeout,
+    )
+    data = _parse_json(_content(response))
+    results: dict[str, dict[str, Any]] = {}
+    for entry in data.get("items") or []:
+        if not isinstance(entry, dict):
+            continue
+        item_id = str(entry.get("id") or "")
+        if not item_id:
+            continue
+        kind = str(entry.get("kind") or "other")
+        sentiment = str(entry.get("sentiment") or "neutral")
+        try:
+            confidence = float(entry.get("confidence") or 0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        summary = str(entry.get("summary") or "").strip()[:160]
+        results[item_id] = {
+            "kind": kind if kind in KINDS else "other",
+            "sentiment": sentiment if sentiment in SENTIMENTS else "neutral",
+            "summary": summary,
+            "needs_attention": bool(entry.get("needs_attention")),
+            "confidence": max(0.0, min(1.0, confidence)),
+        }
+    return results
+
+
+REPLY_PROMPT = """Você é o atendente do restaurante no WhatsApp.
+Escreva apenas a próxima mensagem do atendente, em português do Brasil.
+
+Você recebe um JSON com o contato, a conversa e o cardápio cadastrado.
+Quando o assunto for cardápio, itens, preços ou opções:
+- monte uma resposta organizada usando SOMENTE itens do cardápio;
+- use no máximo 3 categorias e 6 itens;
+- destaque categoria e nome do item com *negrito* do WhatsApp;
+- use "• " para os itens e quebre linhas entre eles;
+- inclua o preço e uma descrição curta quando houver;
+- liste em "items" os IDs dos itens citados, na ordem da resposta;
+- não invente item, preço, descrição, adicional ou disponibilidade.
+
+Para outros assuntos, escreva uma resposta curta e deixe "items" vazio.
+Regras gerais:
+- no máximo 8 linhas curtas, sem parede de texto;
+- não confirme pagamento; no máximo peça o comprovante;
+- não use emojis, markdown fora do WhatsApp, aspas, assinatura ou "como IA".
+- Se faltar informação, faça uma pergunta objetiva.
+
+Responda SOMENTE JSON válido:
+{"should_reply":true,"contact_kind":"customer","reason":"","body":"texto da mensagem","items":["id-do-item"]}
+
+- "should_reply": false quando a conversa NÃO for atendimento de cliente:
+  fornecedor, cobrança, boleto, spam, propaganda, assunto pessoal, número errado.
+  Nesse caso, "body" vazio, "items" vazio e "reason" curto.
+- "contact_kind": "customer", "supplier" ou "other", pelo conteúdo da conversa.
+- Para cliente com pedido, cardápio, pagamento, entrega, elogio ou reclamação,
+  "should_reply": true.
+"""
+
+
+def suggest_reply(
+    settings: AISettings,
+    api_key: str,
+    *,
+    contact_name: str,
+    messages: list[dict[str, Any]],
+    menu: list[dict[str, Any]] | None = None,
+    timeout: int = 45,
+) -> dict[str, Any]:
+    transcript = []
+    for message in messages[-12:]:
+        body = str(message.get("body") or "").strip()[:600]
+        if not body:
+            continue
+        who = "Cliente" if message.get("direction") == "in" else "Atendente"
+        transcript.append(f"{who}: {body}")
+
+    context: dict[str, Any] = {
+        "contato": contact_name or "cliente",
+        "conversa": "\n".join(transcript),
+        "cardapio": menu or [],
+    }
+
+    response = _post(
+        settings.base_url,
+        api_key,
+        {
+            "model": settings.model,
+            "temperature": 0.3,
+            "max_tokens": 700,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": REPLY_PROMPT},
+                {
+                    "role": "user",
+                    "content": json.dumps(context, ensure_ascii=False),
+                },
+            ],
+        },
+        timeout=timeout,
+    )
+
+    raw = _content(response).strip()
+    try:
+        data = _parse_json(raw)
+        body = str(data.get("body") or "").strip()
+        items = data.get("items") or []
+        should_reply = bool(data.get("should_reply", True))
+        reason = str(data.get("reason") or "").strip()[:240]
+        contact_kind = str(data.get("contact_kind") or "").strip().lower()
+    except AIError:
+        body = raw
+        items = []
+        should_reply = True
+        reason = ""
+        contact_kind = ""
+
+    if should_reply and not body:
+        raise AIError("o modelo não sugeriu resposta")
+
+    ids = []
+    if should_reply and isinstance(items, list):
+        for item in items[:12]:
+            value = str(item or "").strip()
+            if value and value not in ids:
+                ids.append(value)
+
+    if contact_kind not in {"customer", "supplier", "other"}:
+        contact_kind = ""
+
+    return {
+        "body": body[:1200] if should_reply else "",
+        "items": ids,
+        "should_reply": should_reply,
+        "reason": reason,
+        "contact_kind": contact_kind,
+        "model": settings.model,
+    }
+
+
+def test_connection(settings: AISettings, api_key: str) -> dict[str, Any]:
+    items = [
+        {
+            "id": "ping",
+            "direction": "in",
+            "body": "Oi, gostaria de fazer um pedido de uma marmita.",
+        }
+    ]
+    results = classify(settings, api_key, items, timeout=30)
+    if "ping" not in results:
+        raise AIError("o modelo não devolveu a classificação de teste")
+    return results["ping"]

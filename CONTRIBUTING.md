@@ -54,10 +54,9 @@ python/anota_core/   companion: domínio, banco, MCP, pagamentos, webapp
 core/                implementação TypeScript legada (referência)
 core/schema/         migrações SQLite numeradas
 contracts/           contratos das tools MCP
-extension/           add-on Firefox MV3 (ponte e console futuro)
 docs/                arquitetura, specs, ADRs, instalação, release
 skills/              skills do OpenCode
-spikes/              provas de viabilidade (impressão, composição)
+spikes/              provas de viabilidade (impressão)
 tools/               verificadores
 ```
 
@@ -66,8 +65,8 @@ tools/               verificadores
 1. **Nenhum caminho envia mensagem no WhatsApp.** Só existe compor.
 2. **Agente nunca move dinheiro.** `paid_confirmed`, `canceled` e `refunded` exigem humano ou provedor verificado.
 3. **Preço é calculado no core**, nunca pelo modelo.
-4. **Sem screenshot** como primitivo de observação.
-5. **Permissões mínimas** na extensão.
+4. **Sem screenshot** como primitivo de observação; a leitura do WhatsApp é DOM via BiDi.
+5. **Nenhum processo fala com o navegador fora de loopback.**
 6. **Segredos nunca no repositório.** Tokens do Mercado Pago ficam cifrados com DPAPI no banco local.
 
 `python tools/check-invariants.py` falha o build se algum desses pontos for violado.

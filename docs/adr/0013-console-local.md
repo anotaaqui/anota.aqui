@@ -1,20 +1,25 @@
 # ADR 0013 — Console local servido pelo companion
 
-**Status:** aceito — complementa a ADR 0002
+**Status:** aceito
 
 ## Contexto
 
-A ADR 0002 definiu a aba da extensão como console do operador. Isso exige Firefox Developer Edition, perfil dedicado e uma extensão carregada — barreira alta para visualizar e operar o produto durante o desenvolvimento e para o primeiro uso.
+O console precisa ser visível e operável sem instalar nada além do navegador,
+tanto durante o desenvolvimento quanto no primeiro uso do produto.
 
 ## Decisão
 
-O console do operador é um **webapp local servido pelo companion** em `127.0.0.1`, com views de Visão geral, Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos e Ajustes.
+O console do operador é um **webapp local servido pelo companion** em
+`127.0.0.1`, com views de Visão geral, Pedidos, Cozinha, Mensagens, Cardápio,
+Pagamentos e Ajustes.
 
-A extensão continua sendo a **ponte** para o WhatsApp Web (compor sem enviar). O HTML do console pode ser embutido na extensão mais tarde, sem reescrever a lógica.
+A leitura do WhatsApp Web é feita pelo companion via WebDriver BiDi (ADR 0014).
+O console não envia mensagens: ele prepara e copia o texto; o humano cola e
+pressiona Enter.
 
 ## Consequências
 
-- O produto é utilizável hoje, sem instalar extensão, com dados reais no SQLite.
-- Ações de operador (avançar pedido, confirmar pagamento, preparar mensagem) passam por HTTP local; em produção isso exige autenticação local ou native messaging. No MVP, o servidor escuta apenas em loopback.
-- O console não substitui a extensão: sem ela, a mensagem é copiada, mas não inserida no campo do WhatsApp.
-- O mesmo desenho de views pode ser reaproveitado na aba da extensão.
+- O produto é utilizável hoje, com dados reais no SQLite, no navegador dedicado.
+- Ações de operador (avançar pedido, confirmar pagamento, preparar mensagem)
+  passam por HTTP local; o servidor escuta apenas em loopback.
+- O mesmo desenho de views pode ser reaproveitado em qualquer cliente local.

@@ -20,10 +20,18 @@ from ..alerts import add as add_alert
 from ..alerts import clear as clear_alerts
 from ..alerts import list_recent as list_alerts
 from ..alerts import mark_all_read, mark_read, remove as remove_alert, unread_count
+from ..ai import deepseek as ai_deepseek
+from ..ai import settings as ai_settings
+from ..ai import worker as ai_worker
+from ..ai.settings import AIError
 from ..catalog import kicardapio
 from ..catalog.kicardapio import CatalogImportError
 from ..db import migrate, open_db, transaction
+from ..whatsapp import bidi as whatsapp_bidi
+from ..whatsapp import composer as whatsapp_composer
+from ..whatsapp import contacts as whatsapp_contacts
 from ..whatsapp import inbound as whatsapp_inbound
+from ..whatsapp.composer import ComposerError
 from ..expenses import csv_import as expense_import
 from ..expenses import repo as expenses
 from ..expenses.classify import ExpenseError
@@ -31,6 +39,8 @@ from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
 from ..money import cents_to_brl
 from ..notifications import notify_transition, public_base
+from ..orders import ai as orders_ai
+from ..orders.ai import OrderAIError
 from ..orders.repo import confirm_payment, create_order, get_order, transition_order
 from ..outbox import repo as outbox
 from ..paths import ensure_parent, resolve_db_path
@@ -214,7 +224,8 @@ def _catalog(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     result = []
     for category in categories:
         items = conn.execute(
-            """SELECT i.name, i.price_cents, i.description, i.active, s.name AS station, i.image_url
+            """SELECT i.id, i.external_id, i.name, i.price_cents, i.description,
+                      i.active, s.name AS station, i.image_url
                FROM items i LEFT JOIN stations s ON s.id = i.station_id
                WHERE i.category_id = ? ORDER BY i.sort, i.name""",
             (category["id"],),
@@ -227,6 +238,45 @@ def _catalog(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             }
         )
     return result
+
+
+def _menu_context(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    menu: list[dict[str, Any]] = []
+    for category in _catalog(conn)[:8]:
+        items = []
+        for item in category["items"]:
+            if not item.get("active"):
+                continue
+            items.append(
+                {
+                    "id": item["id"],
+                    "name": item["name"],
+                    "price_cents": item["price_cents"],
+                    "description": (item.get("description") or "")[:180],
+                    "image": bool(item.get("image_url")),
+                }
+            )
+        if items:
+            menu.append({"category": category["name"], "items": items[:14]})
+    return menu
+
+
+def _resolve_items(conn: sqlite3.Connection, item_ids: list[str]) -> list[dict[str, Any]]:
+    ids = [str(item) for item in item_ids if str(item).strip()][:12]
+    if not ids:
+        return []
+    placeholders = ",".join("?" for _ in ids)
+    rows = conn.execute(
+        f"""SELECT i.id, i.name, i.price_cents, i.description, i.image_url,
+                   c.name AS category
+            FROM items i JOIN categories c ON c.id = i.category_id
+            WHERE i.id IN ({placeholders})""",
+        ids,
+    ).fetchall()
+    order = {item_id: index for index, item_id in enumerate(ids)}
+    items = [dict(row) for row in rows]
+    items.sort(key=lambda item: order.get(item["id"], 999))
+    return items
 
 
 def _activity(orders: list[dict[str, Any]], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -332,6 +382,8 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         },
         "mp": mp_panel.stats(conn, days=30),
         "whatsapp": whatsapp_inbound.overview(conn),
+        "ai": ai_settings.snapshot(conn),
+        "features": {"order_detect": True},
         "expenses": {
             "month_count": expense_window["n"],
             "month_cents": expense_window["total"],
@@ -1062,6 +1114,133 @@ class Handler(BaseHTTPRequestHandler):
                     result = whatsapp_inbound.ingest(conn, body)
                 self._json(200, {"ok": True, **result})
                 return
+            if path == "/api/whatsapp/kind":
+                thread_id = str(body.get("thread_id") or "").strip()
+                kind = str(body.get("kind") or "unknown").strip()
+                row = conn.execute(
+                    "SELECT customer_id FROM whatsapp_threads WHERE id = ?", (thread_id,)
+                ).fetchone()
+                if row is None:
+                    raise ValueError("conversa não encontrada")
+                with transaction(conn):
+                    kind = whatsapp_contacts.set_kind(conn, row["customer_id"], kind)
+                self._json(200, {"ok": True, "kind": kind})
+                return
+            if path == "/api/whatsapp/suggest":
+                if not ai_settings.ready(conn):
+                    raise ComposerError("ative a triagem com LLM em Ajustes para sugerir respostas")
+                thread_id = str(body.get("thread_id") or "").strip()
+                customer = conn.execute(
+                    """SELECT c.id, c.name FROM whatsapp_threads t
+                       JOIN customers c ON c.id = t.customer_id
+                       WHERE t.id = ?""",
+                    (thread_id,),
+                ).fetchone()
+                if customer is None:
+                    raise ValueError("conversa não encontrada")
+                kind = str(body.get("kind") or "").strip()
+                if kind not in whatsapp_contacts.KINDS:
+                    kind = whatsapp_contacts.get_kind(conn, customer["id"])
+                if kind != "customer":
+                    raise ComposerError("esta conversa não é de cliente; sugestões desativadas")
+                rows = conn.execute(
+                    """SELECT direction, body FROM whatsapp_messages
+                       WHERE thread_id = ?
+                       ORDER BY COALESCE(sent_at, created_at) DESC, created_at DESC
+                       LIMIT 12""",
+                    (thread_id,),
+                ).fetchall()
+                settings = ai_settings.get(conn)
+                key = ai_settings.get_key(conn)
+                result = ai_deepseek.suggest_reply(
+                    settings,
+                    key,
+                    contact_name=customer["name"],
+                    messages=[dict(row) for row in reversed(rows)],
+                    menu=_menu_context(conn),
+                )
+                items = _resolve_items(conn, result.get("items") or [])
+                self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "suggestion": result["body"],
+                        "items": items,
+                        "should_reply": result.get("should_reply", True),
+                        "reason": result.get("reason", ""),
+                        "contact_kind": result.get("contact_kind", ""),
+                        "model": result["model"],
+                    },
+                )
+                return
+            if path == "/api/whatsapp/fill":
+                thread_id = str(body.get("thread_id") or "").strip()
+                text = str(body.get("body") or "").strip()
+                if not text:
+                    raise ComposerError("mensagem vazia")
+                customer = conn.execute(
+                    """SELECT c.name, c.phone_e164 FROM whatsapp_threads t
+                       JOIN customers c ON c.id = t.customer_id
+                       WHERE t.id = ?""",
+                    (thread_id,),
+                ).fetchone()
+                if customer is None:
+                    raise ValueError("conversa não encontrada")
+                result = whatsapp_composer.fill(
+                    text,
+                    phone=customer["phone_e164"],
+                    expected_name=customer["name"],
+                )
+                self._json(200, {"ok": True, **result})
+                return
+            if path == "/api/whatsapp/paste":
+                thread_id = str(body.get("thread_id") or "").strip()
+                customer = conn.execute(
+                    """SELECT c.name, c.phone_e164 FROM whatsapp_threads t
+                       JOIN customers c ON c.id = t.customer_id
+                       WHERE t.id = ?""",
+                    (thread_id,),
+                ).fetchone()
+                if customer is None:
+                    raise ValueError("conversa não encontrada")
+                result = whatsapp_composer.paste(
+                    phone=customer["phone_e164"],
+                    expected_name=customer["name"],
+                )
+                self._json(200, {"ok": True, **result})
+                return
+            if path == "/api/whatsapp/order/detect":
+                thread_id = str(body.get("thread_id") or "").strip()
+                result = orders_ai.detect(conn, thread_id)
+                self._json(200, {"ok": True, **result})
+                return
+            if path == "/api/whatsapp/order/commit":
+                thread_id = str(body.get("thread_id") or "").strip()
+                result = orders_ai.commit(conn, thread_id, body)
+                self._json(200, {"ok": True, **result})
+                return
+            if path == "/api/ai/settings":
+                ai_settings.update(
+                    conn,
+                    enabled=bool(body.get("enabled")),
+                    model=body.get("model"),
+                    base_url=body.get("base_url"),
+                    api_key=(str(body.get("api_key") or "").strip() or None),
+                )
+                self._json(200, {"ok": True, "ai": ai_settings.snapshot(conn)})
+                return
+            if path == "/api/ai/test":
+                settings = ai_settings.get(conn)
+                key = ai_settings.get_key(conn)
+                result = ai_deepseek.test_connection(settings, key)
+                self._json(200, {"ok": True, "result": result})
+                return
+            if path == "/api/ai/retry":
+                conn.execute(
+                    "UPDATE whatsapp_messages SET llm_status = 'pending' WHERE llm_status = 'error'"
+                )
+                self._json(200, {"ok": True})
+                return
             if path == "/api/expense-categories":
                 expenses.create_category(conn, str(body.get("name") or ""))
                 self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
@@ -1142,7 +1321,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         except DemoError as error:
             self._json(409, {"error": str(error)})
-        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError) as error:
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError, AIError, ComposerError, OrderAIError) as error:
             self._json(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001
             self._json(500, {"error": f"{type(error).__name__}: {error}"})
@@ -1174,6 +1353,10 @@ def main() -> int:
     conn.close()
 
     threading.Thread(target=_mp_poll_loop, daemon=True).start()
+    if os.environ.get("ANOTA_BIDI", "1") != "0":
+        threading.Thread(target=whatsapp_bidi.run_forever, args=(DB_PATH,), daemon=True).start()
+    if os.environ.get("ANOTA_AI", "1") != "0":
+        threading.Thread(target=ai_worker.run_forever, args=(DB_PATH,), daemon=True).start()
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://{args.host}:{args.port}"
@@ -1187,6 +1370,7 @@ def main() -> int:
         pass
     finally:
         server.server_close()
+        whatsapp_bidi.shutdown()
     return 0
 
 

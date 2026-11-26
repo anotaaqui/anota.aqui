@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-/** Caminho único do banco, compartilhado por MCP e native host. */
+/** Caminho único do banco, compartilhado por MCP e servidor local. */
 export function resolveDbPath(): string {
   const explicit = process.env.ANOTA_DB;
   if (explicit && explicit.trim()) return explicit;

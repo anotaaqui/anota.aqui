@@ -13,8 +13,8 @@ python -m pytest -q
 1. domínio puro (IDs, dinheiro, FSM) — em andamento
 2. banco e migrações
 3. repositórios (pedidos, caixa de saída)
-4. serviço de composição
-5. MCP e native host
+4. leitura do WhatsApp via BiDi e triagem (regras + LLM)
+5. MCP e console local
 6. CLI e empacotamento
 
 ## Regras

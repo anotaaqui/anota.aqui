@@ -9,7 +9,7 @@ Site: https://zionfm.github.io/
 Um produto que roda na ponta, sem nuvem no caminho crítico:
 
 - **Console local (Python)** — pedidos, cozinha (KDS), mensagens, cardápio importável do KiCardápio, pagamentos, painel do Mercado Pago com gastos, atendimento assistido por LLM e temas.
-- **Extensão Firefox (MV3)** — ponte para o WhatsApp Web (compor sem enviar); console embarcado no futuro.
+- **Leitura do WhatsApp via BiDi** — o companion acompanha a conversa aberta no Firefox e classifica por regras com LLM opcional.
 - **anota-core (companion local)** — SQLite, máquina de estados do pedido, preço, fila ESC/POS, auditoria, servidor MCP.
 - **OpenCode** — backend de agentes/skills/scripts, consumindo o MCP.
 
@@ -21,8 +21,8 @@ O plugin `@vymalo/opencode-browser` é referência de arquitetura (broker, grupo
 2. **Agente enfileira, humano despacha.** O modelo nunca recebe tools de envio, impressão, cancelamento ou estorno.
 3. **Preço, disponibilidade e desconto são calculados no core**, nunca pelo modelo.
 4. **Escritor único.** Só o companion escreve no SQLite.
-5. **Sem screenshot.** Observação é DOM estruturado; BiDi é opcional e fora do MVP.
-6. **Permissões mínimas.** O MVP só pede `https://web.whatsapp.com/*`.
+5. **Sem screenshot.** A observação é o DOM estruturado, lido via WebDriver BiDi.
+6. **Porta BiDi só em loopback.** A leitura usa o Firefox com perfil dedicado em `127.0.0.1:9222`.
 
 ## Estrutura
 
@@ -30,8 +30,7 @@ O plugin `@vymalo/opencode-browser` é referência de arquitetura (broker, grupo
 docs/            arquitetura, specs, ADRs, roadmap
 core/schema/     DDL SQLite (migrações numeradas)
 contracts/       contratos das tools MCP
-extension/       add-on Firefox MV3
-spikes/          provas de viabilidade (impressão RAW, composição)
+spikes/          provas de viabilidade (impressão RAW)
 tools/           verificadores (invariantes)
 skills/          skills persistidas do OpenCode
 scripts/         scripts operacionais gerados/versionados
@@ -55,7 +54,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
 Cada clique em **anota.aqui** na Área de Trabalho:
 
 - sobe o console em `http://127.0.0.1:8790` (ou reutiliza o que já está no ar);
-- abre o Firefox no perfil dedicado com a extensão;
+- abre o Firefox Developer Edition no perfil dedicado, com `--remote-debugging-port 9222`;
 - carrega o webapp e o WhatsApp Web em abas.
 
 Flags, logs e pré-requisitos em [docs/start.md](docs/start.md).
@@ -79,10 +78,6 @@ python spikes/print/escpos.py --selftest
 # Enviar RAW para uma impressora instalada (Windows)
 powershell -File spikes/print/print-raw.ps1 -BytesPath out\comanda.bin -PrinterName "Nome da Impressora"
 
-# Composição no navegador (fixture auto-testável)
-python -m http.server 8787
-# abra http://127.0.0.1:8787/spikes/compose/fixture.html
-
 # Invariante "nunca envia"
 python tools/check-invariants.py
 ```
@@ -97,7 +92,7 @@ python tools/check-invariants.py
 
 ## Estado
 
-`v0.2.0-dev.2`: console do produto com pedidos, cozinha, mensagens, cardápio, pagamentos, painel do Mercado Pago com notificações de Pix em tempo real, temas de interface e acompanhamento do cliente. Pagamentos com Mercado Pago e declaração do administrador; servidor MCP em Python. O TS está congelado em `v0.1.0-dev.4`.
+`v0.2.0-dev.20`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. O TS está congelado em `v0.1.0-dev.4`.
 
 ```powershell
 cd python

@@ -151,6 +151,7 @@ const ICONS = {
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
 };
 
@@ -176,8 +177,41 @@ function relative(ms) {
   return `há ${days} d`;
 }
 
+function clockTime(ms) {
+  if (!ms) return "sem horário";
+  const date = new Date(Number(ms));
+  const today = new Date();
+  const time = date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  if (date.toDateString() === today.toDateString()) return time;
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return `ontem ${time}`;
+  return `${date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${time}`;
+}
+
 function minutesSince(ms) {
   return Math.max(0, Math.round((Date.now() - Number(ms)) / 60_000));
+}
+
+function storedAutoReply() {
+  try {
+    return localStorage.getItem("anota.autoReply") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function storedContactKinds() {
+  try {
+    return JSON.parse(localStorage.getItem("anota.contactKinds") || "{}") || {};
+  } catch {
+    return {};
+  }
+}
+
+function contactKind(threadId) {
+  if (!threadId) return "unknown";
+  return state.contactKinds[threadId] || "unknown";
 }
 
 const state = {
@@ -187,6 +221,13 @@ const state = {
   msgTab: "all",
   msgMode: null,
   msgThread: null,
+  waSuggestion: null,
+  waSuggestRequest: 0,
+  waAutoSeen: {},
+  waOrder: null,
+  waOrderRequest: 0,
+  autoReply: storedAutoReply(),
+  contactKinds: storedContactKinds(),
   selected: null,
   lastLoaded: 0,
   error: null,
@@ -233,10 +274,16 @@ async function load(first = false) {
     state.data = await response.json();
     state.lastLoaded = Date.now();
     state.error = null;
+    for (const thread of (state.data.whatsapp && state.data.whatsapp.threads) || []) {
+      if (thread.kind && thread.kind !== "unknown") {
+        state.contactKinds[thread.id] = thread.kind;
+      }
+    }
     if (state.selected && !state.data.orders.some((order) => order.id === state.selected)) {
       state.selected = null;
     }
     render();
+    maybeAutoSuggest();
   } catch (error) {
     state.error = String(error.message || error);
     render();
@@ -273,7 +320,17 @@ function render() {
   $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
 
   const views = { overview, orders, kitchen, messages, menu, payments, mp, settings };
+  const messageBox = state.view === "messages" ? document.querySelector(".wa-messages") : null;
+  const stickToBottom = messageBox
+    ? messageBox.scrollHeight - messageBox.scrollTop - messageBox.clientHeight < 48
+    : true;
   $("#view").innerHTML = (views[state.view] || overview)(data);
+  if (stickToBottom) {
+    requestAnimationFrame(() => {
+      const box = document.querySelector(".wa-messages");
+      if (box) box.scrollTop = box.scrollHeight;
+    });
+  }
   renderDrawer();
   if (state.view === "mp") {
     if (state.mpTab === "out") ensureExpenses();
@@ -492,11 +549,244 @@ function waTabs(wa, active) {
   </div>`;
 }
 
+function menuPreview(items) {
+  if (!items || !items.length) return "";
+  return `<div class="wa-menu-preview">
+    <div class="wa-menu-head"><strong>Prévia do cardápio</strong><span class="hint">${items.length} itens · imagens do cadastro</span></div>
+    <div class="wa-menu-grid">
+      ${items.map((item) => `<article class="wa-menu-item">
+        ${item.image_url
+          ? `<img src="${esc(item.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+          : `<span class="wa-menu-ph" aria-hidden="true">${esc((item.name || "?").slice(0, 1).toUpperCase())}</span>`}
+        <div class="wa-menu-body">
+          <span class="wa-menu-cat">${esc(item.category || "")}</span>
+          <strong>${esc(item.name || "")}</strong>
+          ${item.description ? `<p>${esc(item.description)}</p>` : ""}
+          <span class="wa-menu-price">${money(item.price_cents)}</span>
+        </div>
+      </article>`).join("")}
+    </div>
+  </div>`;
+}
+
+function buildMenuReply(thread) {
+  const catalog = (state.data && state.data.catalog) || [];
+  const categories = catalog
+    .map((category) => ({ ...category, items: (category.items || []).filter((item) => item.active !== 0) }))
+    .filter((category) => category.items.length);
+  if (!categories.length) {
+    return { text: "", items: [], error: "Nenhum item ativo no cardápio. Importe o cardápio em Ajustes." };
+  }
+
+  const normalize = (value) => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const context = (thread?.messages || [])
+    .filter((message) => message.direction === "in")
+    .slice(-4)
+    .map((message) => message.body || "")
+    .join(" ")
+    .toLowerCase();
+  const hints = [
+    ["bebida", ["bebida", "suco", "refrigerante", "agua", "cerveja", "drink"]],
+    ["sobremesa", ["sobremesa", "doce", "pudim", "bolo", "sorvete"]],
+    ["porcao", ["porcao", "petisco", "fritas", "batata"]],
+    ["marmita", ["marmita", "almoco", "jantar", "prato", "comida"]],
+    ["lanche", ["lanche", "hamburguer", "sanduiche"]],
+  ];
+  let highlight = "";
+  for (const [needle, words] of hints) {
+    if (words.some((word) => context.includes(word))) {
+      highlight = needle;
+      break;
+    }
+  }
+
+  const ordered = [...categories].sort((left, right) => {
+    const leftMatch = highlight && normalize(left.name).includes(highlight) ? 0 : 1;
+    const rightMatch = highlight && normalize(right.name).includes(highlight) ? 0 : 1;
+    return leftMatch - rightMatch;
+  });
+
+  const lines = ["*Cardápio completo*", ""];
+  if (highlight) {
+    const featured = ordered.find((category) => normalize(category.name).includes(highlight));
+    if (featured) lines.push(`Separei *${featured.name}* por conta do que você perguntou.`, "");
+  }
+
+  const used = [];
+  for (const category of ordered) {
+    lines.push(`*${category.name}*`);
+    for (const item of category.items) {
+      lines.push(`• *${item.name}* — ${money(item.price_cents)}`);
+      if (item.description) lines.push(`  ${String(item.description).slice(0, 140)}`);
+      used.push({ ...item, category: category.name });
+    }
+    lines.push("");
+  }
+  lines.push("Me diga os itens, a quantidade e os detalhes (sem cebola, adicional, etc.) que eu monto o pedido e envio para a cozinha.");
+  return { text: lines.join("\n").trim(), items: used, error: null };
+}
+
+async function requestSuggestion(threadId) {
+  if (contactKind(threadId) !== "customer") {
+    toast("Marque o contato como cliente para sugerir respostas", "bad");
+    return;
+  }
+  const token = ++state.waSuggestRequest;
+  const current = state.waSuggestion;
+  state.waSuggestion = {
+    threadId,
+    loading: true,
+    text: current && current.threadId === threadId ? current.text : "",
+    items: current && current.threadId === threadId ? current.items || [] : [],
+    error: null,
+    blocked: false,
+  };
+  render();
+  try {
+    const result = await api("/api/whatsapp/suggest", { thread_id: threadId, kind: contactKind(threadId) });
+    if (token !== state.waSuggestRequest) return;
+    const blocked = result.should_reply === false;
+    state.waSuggestion = {
+      threadId,
+      loading: false,
+      text: blocked ? "" : result.suggestion || "",
+      items: blocked ? [] : result.items || [],
+      error: blocked ? result.reason || "Sem sugestão para esta conversa." : null,
+      blocked,
+    };
+  } catch (error) {
+    if (token !== state.waSuggestRequest) return;
+    state.waSuggestion = {
+      threadId,
+      loading: false,
+      text: "",
+      items: [],
+      error: error.message || "Falha ao sugerir resposta",
+      blocked: false,
+    };
+  }
+  render();
+}
+
+function maybeAutoSuggest() {
+  const data = state.data;
+  if (!data || !state.autoReply) return;
+  if (!data.ai || !data.ai.enabled || !data.ai.configured) return;
+  if (state.view !== "messages" || state.msgMode === "outbox") return;
+  const threads = (data.whatsapp && data.whatsapp.threads) || [];
+  if (!threads.length) return;
+  const thread = threads.find((item) => item.id === state.msgThread) || threads[0];
+  if (!thread) return;
+  if (contactKind(thread.id) !== "customer") return;
+  const current = state.waSuggestion;
+  if (current && current.threadId === thread.id && (current.loading || current.text)) return;
+  const messages = thread.messages || [];
+  const last = messages[messages.length - 1];
+  if (!last || last.direction !== "in") return;
+  const lastId = last.id || "";
+  if (state.waAutoSeen[thread.id] === lastId) return;
+  state.waAutoSeen[thread.id] = lastId;
+  requestSuggestion(thread.id);
+}
+
+function waOrderCard(order) {
+  if (!order) return "";
+  if (order.loading) {
+    return `<div class="wa-order"><div class="wa-order-head"><strong>Analisando conversa...</strong></div></div>`;
+  }
+  if (order.error || order.intent === "not_order") {
+    return `<div class="wa-order">
+      <div class="wa-order-head"><strong>Pedido não identificado</strong></div>
+      <div class="help">${esc(order.error || order.reason || "A conversa não parece um pedido.")}</div>
+      <div class="row"><button class="btn ghost sm" data-action="wa-order-dismiss">Fechar</button></div>
+    </div>`;
+  }
+  const intent = order.intent === "repeat_order"
+    ? `Repetição${order.reference_order ? ` do #${order.reference_order}` : ""}`
+    : order.intent === "order_update"
+      ? `Atualização${order.reference_order ? ` do #${order.reference_order}` : ""}`
+      : "Pedido novo";
+  return `<div class="wa-order">
+    <div class="wa-order-head"><strong>Pedido detectado</strong><span class="badge b-info">${esc(intent)}</span></div>
+    <div class="wa-order-items">
+      ${(order.items || []).map((item) => `<div class="wa-order-item">
+        <span>${item.qty}× ${esc(item.name)}</span>
+        <span>${money((item.unit_price_cents || 0) * item.qty)}</span>
+        ${item.notes ? `<small>${esc(item.notes)}</small>` : ""}
+      </div>`).join("")}
+    </div>
+    <div class="wa-order-totals">
+      <span>Subtotal ${money(order.subtotal_cents)}</span>
+      ${order.delivery_fee_cents ? `<span>Entrega ${money(order.delivery_fee_cents)}</span>` : ""}
+      ${order.discount_cents ? `<span>Desconto −${money(order.discount_cents)}</span>` : ""}
+      <strong>Total ${money(order.total_cents)}</strong>
+    </div>
+    ${order.notes ? `<div class="help">${esc(order.notes)}</div>` : ""}
+    <div class="row">
+      <button class="btn primary sm" data-action="wa-order-commit">Criar pedido</button>
+      <button class="btn ghost sm" data-action="wa-order-dismiss">Descartar</button>
+    </div>
+    <div class="help">Entra como rascunho em Pedidos. A cozinha só recebe depois do pagamento confirmado; os detalhes (sem cebola, adicionais) seguem com os itens.</div>
+  </div>`;
+}
+
+function waKindNotice(kind) {
+  if (kind === "customer") {
+    return `<div class="wa-suggest-bar"><span class="hint">Cliente sem sugestão disponível: ative o LLM ou importe o cardápio em Ajustes.</span></div>`;
+  }
+  const label = kind === "supplier" ? "Fornecedor" : kind === "other" ? "Outro contato" : "Contato não classificado";
+  return `<div class="wa-suggest-bar"><span class="hint">${label}: sugestões de resposta desativadas. Marque como cliente para liberar.</span></div>`;
+}
+
+function waSuggestBox(thread, suggestion, aiReady) {
+  if (!suggestion) {
+    return `<div class="wa-suggest-bar">
+      <span class="hint">${aiReady ? "Sugestão com LLM ou cardápio cadastrado. Nada é enviado." : "LLM desligado: monte a resposta com o cardápio cadastrado."}</span>
+      <div class="row">
+        <button class="btn sm" data-action="wa-menu" data-id="${esc(thread.id)}">${icon("menu", 14)} Montar cardápio</button>
+        ${aiReady ? `<button class="btn sm" data-action="wa-suggest" data-id="${esc(thread.id)}">${icon("spark", 14)} Sugerir resposta</button>` : ""}
+      </div>
+    </div>`;
+  }
+  if (suggestion.loading) {
+    return `<div class="wa-suggest-bar"><span class="hint">Gerando sugestão...</span><button class="btn sm ghost" disabled>${icon("spark", 14)} Gerando</button></div>`;
+  }
+  if (suggestion.blocked) {
+    return `<div class="wa-suggest-bar">
+      <span class="hint">${esc(suggestion.error || "Sem sugestão para esta conversa.")}</span>
+      ${aiReady ? `<button class="btn sm ghost" data-action="wa-suggest" data-id="${esc(thread.id)}">${icon("spark", 14)} Tentar de novo</button>` : ""}
+    </div>`;
+  }
+  return `<div class="wa-suggest">
+    <div class="wa-suggest-head"><strong>Sugestão de resposta</strong><span class="hint">revise antes de enviar</span></div>
+    ${menuPreview(suggestion.items || [])}
+    <textarea class="textarea" id="wa-suggest-text" rows="4" placeholder="A sugestão aparece aqui">${esc(suggestion.text || "")}</textarea>
+    ${suggestion.error ? `<div class="help" style="color:var(--bad)">${esc(suggestion.error)}</div>` : ""}
+    <div class="row">
+      <button class="btn primary sm" data-action="wa-fill" data-id="${esc(thread.id)}">Usar e preencher</button>
+      <button class="btn ghost sm" data-action="wa-copy" data-id="${esc(thread.id)}">Copiar</button>
+      <button class="btn ghost sm" data-action="wa-paste" data-id="${esc(thread.id)}">Colar no WhatsApp</button>
+      ${aiReady ? `<button class="btn ghost sm" data-action="wa-suggest" data-id="${esc(thread.id)}">Gerar outra</button>` : ""}
+      <button class="btn ghost sm" data-action="wa-menu" data-id="${esc(thread.id)}">Montar cardápio</button>
+      <button class="btn ghost sm" data-action="wa-dismiss">Descartar</button>
+    </div>
+    <div class="help">O console coloca o texto no campo do WhatsApp. Você revisa e aperta Enter; nada é enviado.</div>
+  </div>`;
+}
+
 function whatsappInbox(data, wa) {
   const threads = wa.threads || [];
   const stats = wa.stats || {};
   const byKind = stats.by_kind || {};
   const selected = threads.find((thread) => thread.id === state.msgThread) || threads[0];
+  const suggestion = selected && state.waSuggestion && state.waSuggestion.threadId === selected.id ? state.waSuggestion : null;
+  const kind = selected ? contactKind(selected.id) : "unknown";
+  const aiReady = Boolean(data.ai && data.ai.enabled && data.ai.configured);
+  const catalogItems = (data.catalog || []).reduce(
+    (total, category) => total + (category.items || []).filter((item) => item.active !== 0).length,
+    0,
+  );
+  const canSuggest = Boolean(selected && kind === "customer" && (aiReady || catalogItems > 0));
   const chips = [
     ["order", "Pedidos"],
     ["payment", "Pagamentos"],
@@ -510,7 +800,7 @@ function whatsappInbox(data, wa) {
     <div class="hint muted-2">${stats.inbound || 0} recebidas · ${stats.attention || 0} para olhar</div>
   </div>
   ${waTabs(wa, "inbox")}
-  <div class="note"><span>${icon("info", 18)}</span><div>A extensão lê apenas a conversa aberta no WhatsApp Web. O conteúdo fica neste computador; a classificação é uma triagem automática por regras.</div></div>
+  <div class="note"><span>${icon("info", 18)}</span><div>A leitura acompanha a conversa aberta no WhatsApp Web via BiDi e usa a data completa de cada mensagem. O conteúdo fica neste computador; a classificação é por regras, com LLM opcional.</div></div>
   ${threads.length ? `
     <div class="chips" style="margin-bottom:14px">${chips}</div>
     <div class="inbox-grid">
@@ -520,28 +810,42 @@ function whatsappInbox(data, wa) {
             <span class="conv-top">
               <strong>${esc(thread.customer)}</strong>
               ${thread.attention ? `<span class="wa-attention" title="Precisa de atenção"></span>` : ""}
-              <time>${relative(thread.last_at)}</time>
+              <time>${clockTime(thread.last_at)}</time>
             </span>
             <span class="conv-last">${esc(thread.last_body || "")}</span>
             <span class="conv-bottom">${kindBadge(thread.last_kind)} <span class="muted-2">${thread.count} mensagem(ns)</span></span>
           </button>`).join("")}
       </div>
       <div class="card">
-        <div class="card-head"><h3>${esc(selected?.customer || "")}</h3><span class="hint">${esc(selected?.phone || "")}</span></div>
+        <div class="card-head">
+          <div><h3>${esc(selected?.customer || "")}</h3><span class="hint">${esc(selected?.phone || "")}</span></div>
+          ${selected ? `<select class="input wa-kind-select" data-action="wa-kind" data-id="${esc(selected.id)}" aria-label="Tipo de contato">
+            <option value="unknown" ${kind === "unknown" ? "selected" : ""}>Classificar contato</option>
+            <option value="customer" ${kind === "customer" ? "selected" : ""}>Cliente</option>
+            <option value="supplier" ${kind === "supplier" ? "selected" : ""}>Fornecedor</option>
+            <option value="other" ${kind === "other" ? "selected" : ""}>Outro</option>
+          </select>` : ""}
+        </div>
+        ${canSuggest ? waSuggestBox(selected, suggestion, aiReady) : selected ? waKindNotice(kind) : ""}
+        ${data.features?.order_detect && selected && kind === "customer" ? `<div class="wa-order-bar">
+          <span class="hint">Transforme a conversa em pedido com itens, quantidades e observações.</span>
+          <button class="btn sm" data-action="wa-order-detect" data-id="${esc(selected.id)}">Detectar pedido</button>
+        </div>` : ""}
+        ${state.waOrder && selected && state.waOrder.threadId === selected.id ? waOrderCard(state.waOrder) : ""}
         <div class="wa-messages">
           ${(selected?.messages || []).map((message) => `
             <div class="wa-msg ${message.direction === "out" ? "out" : "in"} ${message.needs_attention ? "attention" : ""}">
               <header>
                 <span>${esc(message.author || (message.direction === "out" ? "atendente" : selected.customer))}</span>
-                <time>${relative(message.sent_at)}</time>
+                <time>${clockTime(message.sent_at)}</time>
               </header>
               <p>${esc(message.body)}</p>
-              <div class="wa-kind">${kindBadge(message.kind, message.kind_label)}<span class="muted-2">triagem ${Math.round((message.confidence || 0) * 100)}%</span></div>
+              <div class="wa-kind">${kindBadge(message.kind, message.kind_label)}<span class="muted-2">${message.classifier === "llm" ? "LLM" : "regras"} · ${Math.round((message.confidence || 0) * 100)}%</span></div>
             </div>`).join("") || `<div class="wa-empty">Sem mensagens nesta conversa.</div>`}
         </div>
       </div>
     </div>`
-    : `<div class="card"><div class="wa-empty"><strong>Nenhuma conversa lida</strong>Abra uma conversa no WhatsApp Web. A extensão envia as mensagens visíveis para este console.</div></div>`}`;
+    : `<div class="card"><div class="wa-empty"><strong>Nenhuma conversa lida</strong>Abra uma conversa no WhatsApp Web. A leitura via BiDi envia as mensagens visíveis para este console.</div></div>`}`;
 }
 
 function menu(data) {
@@ -1275,6 +1579,7 @@ function kcModal() {
 
 function settings(data) {
   const activeTheme = document.documentElement.dataset.theme || "grafite";
+  const ai = data.ai || {};
   const catalogCategories = data.catalog.length;
   const catalogItems = data.catalog.reduce((sum, category) => sum + category.items.length, 0);
   return `
@@ -1286,6 +1591,38 @@ function settings(data) {
       <div class="line"><span class="muted">Cardápio atual</span><span>${catalogCategories} categorias · ${catalogItems} itens</span></div>
       <p class="help" style="margin:10px 0 14px">Adicione um restaurante pelo link público do KiCardápio. Você escolhe entre mesclar, substituir ou duplicar o cardápio atual.</p>
       <button class="btn primary" data-action="kc-open">Adicionar restaurante</button>
+    </div>
+  </div>
+
+  <div class="card" id="ai" style="margin-bottom:16px">
+    <div class="card-head"><h3>Triagem e respostas com LLM</h3><span class="hint">${esc(ai.provider || "deepseek")}</span></div>
+    <div class="card-body">
+      <label class="switch">
+        <input type="checkbox" id="ai-enabled" ${ai.enabled ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Classificar mensagens e sugerir respostas com LLM</span>
+      </label>
+      <div class="help">As regras rodam sempre. Com o LLM ligado, ele refina a triagem e sugere respostas no console; você revisa e envia.</div>
+      <label class="switch" style="margin-top:10px">
+        <input type="checkbox" id="ai-auto" ${state.autoReply ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Gerar resposta automaticamente</span>
+      </label>
+      <div class="help">Ao abrir uma conversa de cliente com mensagem nova, o LLM prepara a sugestão. Você revisa e preenche; nada é enviado.</div>
+      <div class="form-grid" style="margin-top:12px">
+        <label class="field"><span>Modelo</span><input class="input" id="ai-model" value="${esc(ai.model || "deepseek-chat")}"></label>
+        <label class="field"><span>Base URL</span><input class="input" id="ai-base" value="${esc(ai.base_url || "https://api.deepseek.com")}"></label>
+        <label class="field" style="grid-column:1/-1"><span>API key</span>
+          <input class="input" id="ai-key" type="password" autocomplete="off" placeholder="${ai.configured ? `configurada (${esc(ai.hint || "…")}) — informe para trocar` : "sk-..."}">
+        </label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" data-action="ai-save">Salvar</button>
+        <button class="btn ghost" data-action="ai-test">Testar conexão</button>
+        <button class="btn ghost" data-action="ai-retry">Reprocessar erros</button>
+        <span class="hint muted-2">${ai.last_run_at ? `última execução ${relative(ai.last_run_at)}` : "ainda não executou"}</span>
+      </div>
+      ${ai.last_error ? `<div class="note" style="margin-top:12px"><span>${icon("info", 18)}</span><div>${esc(ai.last_error)}</div></div>` : ""}
     </div>
   </div>
 
@@ -1772,6 +2109,42 @@ async function copyText(text) {
   }
 }
 
+document.addEventListener("input", (event) => {
+  if (event.target.id === "wa-suggest-text" && state.waSuggestion) {
+    state.waSuggestion.text = event.target.value;
+  }
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.id === "ai-auto") {
+    state.autoReply = event.target.checked;
+    try {
+      localStorage.setItem("anota.autoReply", state.autoReply ? "1" : "0");
+    } catch {
+      /* preferência local indisponível */
+    }
+    if (state.autoReply) maybeAutoSuggest();
+    return;
+  }
+  if (event.target.matches("[data-action='wa-kind']")) {
+    const threadId = event.target.dataset.id;
+    const kind = event.target.value || "unknown";
+    if (!threadId) return;
+    state.contactKinds[threadId] = kind;
+    try {
+      localStorage.setItem("anota.contactKinds", JSON.stringify(state.contactKinds));
+    } catch {
+      /* preferência local indisponível */
+    }
+    if (kind !== "customer") state.waSuggestion = null;
+    render();
+    api("/api/whatsapp/kind", { thread_id: threadId, kind }).catch(() => {
+      /* versão antiga do console: mantém só a preferência local */
+    });
+    if (kind === "customer") maybeAutoSuggest();
+  }
+});
+
 document.addEventListener("click", async (event) => {
   const target = event.target.closest("[data-action]");
   if (!target) return;
@@ -1814,6 +2187,147 @@ document.addEventListener("click", async (event) => {
     case "wa-thread":
       state.msgThread = target.dataset.id;
       state.msgMode = "inbox";
+      render();
+      maybeAutoSuggest();
+      break;
+
+    case "wa-suggest":
+      if (target.dataset.id) await requestSuggestion(target.dataset.id);
+      break;
+
+    case "wa-menu": {
+      const threadId = target.dataset.id;
+      if (!threadId) break;
+      if (contactKind(threadId) !== "customer") {
+        toast("Marque o contato como cliente para montar o cardápio", "bad");
+        break;
+      }
+      const thread = ((state.data && state.data.whatsapp && state.data.whatsapp.threads) || []).find(
+        (item) => item.id === threadId,
+      );
+      const built = buildMenuReply(thread);
+      state.waSuggestion = {
+        threadId,
+        loading: false,
+        text: built.text,
+        items: built.items,
+        error: built.error,
+        blocked: false,
+      };
+      render();
+      break;
+    }
+
+    case "wa-fill": {
+      const threadId = target.dataset.id;
+      if (contactKind(threadId) !== "customer") {
+        toast("Marque o contato como cliente antes de preencher", "bad");
+        break;
+      }
+      const text = document.getElementById("wa-suggest-text")?.value.trim() || "";
+      if (!text) {
+        toast("A sugestão está vazia", "bad");
+        break;
+      }
+      try {
+        const result = await api("/api/whatsapp/fill", { thread_id: threadId, body: text });
+        toast(`Campo preenchido${result.chat ? ` para ${result.chat}` : ""}. Revise e envie.`, "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao preencher o campo", "bad");
+      }
+      break;
+    }
+
+    case "wa-dismiss": {
+      const thread = ((state.data && state.data.whatsapp && state.data.whatsapp.threads) || []).find(
+        (item) => item.id === (state.waSuggestion && state.waSuggestion.threadId),
+      );
+      if (thread) {
+        const last = (thread.messages || [])[thread.messages.length - 1];
+        state.waAutoSeen[thread.id] = (last && last.id) || "";
+      }
+      state.waSuggestion = null;
+      render();
+      break;
+    }
+
+    case "wa-copy": {
+      const text = document.getElementById("wa-suggest-text")?.value.trim() || "";
+      if (!text) {
+        toast("A sugestão está vazia", "bad");
+        break;
+      }
+      const copied = await copyText(text);
+      toast(copied ? "Texto copiado. Cole no WhatsApp." : "Não foi possível copiar", copied ? "ok" : "bad");
+      break;
+    }
+
+    case "wa-paste": {
+      const threadId = target.dataset.id;
+      if (!threadId) break;
+      if (contactKind(threadId) !== "customer") {
+        toast("Marque o contato como cliente antes de colar", "bad");
+        break;
+      }
+      try {
+        const result = await api("/api/whatsapp/paste", { thread_id: threadId });
+        toast(`Campo preenchido${result.chat ? ` para ${result.chat}` : ""}. Revise e envie.`, "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao colar no campo", "bad");
+      }
+      break;
+    }
+
+    case "wa-order-detect": {
+      const threadId = target.dataset.id;
+      if (!threadId) break;
+      if (contactKind(threadId) !== "customer") {
+        toast("Marque o contato como cliente para detectar pedidos", "bad");
+        break;
+      }
+      const token = ++state.waOrderRequest;
+      state.waOrder = { threadId, loading: true };
+      render();
+      try {
+        const result = await api("/api/whatsapp/order/detect", { thread_id: threadId });
+        if (token !== state.waOrderRequest) return;
+        state.waOrder = { ...result, threadId };
+      } catch (error) {
+        if (token !== state.waOrderRequest) return;
+        state.waOrder = { threadId, error: error.message || "Falha ao detectar pedido" };
+      }
+      render();
+      break;
+    }
+
+    case "wa-order-commit": {
+      const order = state.waOrder;
+      if (!order || order.loading) break;
+      try {
+        const result = await api("/api/whatsapp/order/commit", {
+          thread_id: order.threadId,
+          intent: order.intent,
+          reference_order: order.reference_order,
+          items: (order.items || []).map((item) => ({
+            id: item.item_id,
+            qty: item.qty,
+            notes: item.notes,
+          })),
+          notes: order.notes,
+          delivery_fee_cents: order.delivery_fee_cents,
+          discount_cents: order.discount_cents,
+        });
+        state.waOrder = null;
+        await load();
+        toast(`Pedido #${result.number} criado`, "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao criar pedido", "bad");
+      }
+      break;
+    }
+
+    case "wa-order-dismiss":
+      state.waOrder = null;
       render();
       break;
 
@@ -2081,6 +2595,48 @@ document.addEventListener("click", async (event) => {
       kcModal();
       break;
 
+    case "ai-save":
+      try {
+        const autoReply = Boolean($("#ai-auto")?.checked);
+        state.autoReply = autoReply;
+        try {
+          localStorage.setItem("anota.autoReply", autoReply ? "1" : "0");
+        } catch {
+          /* preferência local indisponível */
+        }
+        await api("/api/ai/settings", {
+          enabled: $("#ai-enabled").checked,
+          model: $("#ai-model").value.trim(),
+          base_url: $("#ai-base").value.trim(),
+          api_key: $("#ai-key").value.trim() || null,
+          auto_reply: autoReply,
+        });
+        await load();
+        toast("Configuração de IA salva", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao salvar IA", "bad");
+      }
+      break;
+
+    case "ai-test":
+      try {
+        const result = await api("/api/ai/test", {});
+        toast(`DeepSeek ok · ${result.result.kind}`, "ok");
+      } catch (error) {
+        toast(error.message || "Falha no teste do DeepSeek", "bad");
+      }
+      break;
+
+    case "ai-retry":
+      try {
+        await api("/api/ai/retry", {});
+        await load();
+        toast("Mensagens reenfileiradas para o LLM", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao reenfileirar", "bad");
+      }
+      break;
+
     case "notifications":
       state.notifOpen = !state.notifOpen;
       $("#notif-panel").hidden = !state.notifOpen;
@@ -2297,6 +2853,19 @@ setInterval(() => {
   const seconds = Math.round((Date.now() - state.lastLoaded) / 1000);
   $("#live").textContent = seconds < 5 ? "Atualizado agora" : `Atualizado há ${seconds}s`;
 }, 1000);
+
+let pollInFlight = false;
+setInterval(() => {
+  if (document.hidden || pollInFlight) return;
+  if (state.view !== "messages") return;
+  if (!$("#modal-overlay").hidden) return;
+  const active = document.activeElement;
+  if (active && active.id === "wa-suggest-text") return;
+  pollInFlight = true;
+  load().finally(() => {
+    pollInFlight = false;
+  });
+}, 3_000);
 
 setInterval(() => {
   if (document.hidden) return;
