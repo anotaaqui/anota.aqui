@@ -17,6 +17,10 @@ do DOM (`data-testid` / `data-id` / `data-pre-plain-text`).
 O extrator identifica a direção por `tail-in` / `tail-out` e, quando não há rabo,
 pela posição horizontal da bolha. O `data-id` da mensagem é a chave de deduplicação.
 
+Se o telefone não vier no DOM, o companion reaproveita o cliente real de mesmo
+nome e unifica contatos temporários `web:<hash>` antigos, para a mesma conversa
+não aparecer em duas partes.
+
 ## Por que BiDi
 
 - O DOM do WhatsApp mudou: não existem mais `.message-in` / `.message-out` nem

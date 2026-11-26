@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.21] - 2026-11-26
+
+### Corrigido
+- **Conversa duplicada** quando o telefone não vinha no DOM: um contato `web:<hash>` e outro com telefone real do mesmo nome agora são unificados em uma única conversa.
+- Ao ler uma mensagem sem telefone, o companion reaproveita o cliente real de mesmo nome em vez de criar uma nova conversa.
+- A unificação move mensagens, pedidos e itens da caixa de saída para o contato correto e remove o contato temporário.
+
+### Verificação
+- 106 testes Python, 41 TypeScript, schema 12; invariantes e varredura de credenciais verdes.
+
 ## [0.2.0-dev.20] - 2026-11-26
 
 ### Adicionado

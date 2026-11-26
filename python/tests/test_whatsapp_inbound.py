@@ -190,6 +190,70 @@ def test_tipo_de_contato_padrao_e_persistente() -> None:
     conn.close()
 
 
+def test_merge_junta_contato_web_ao_telefone_real() -> None:
+    conn = make_test_db()
+    now = 1_795_700_000_000
+    conn.execute(
+        "INSERT INTO customers (id, name, phone_e164, marketing_opt_in, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+        ("cus_real", "Thalita Linda", "+5521980312450", 0, now, now),
+    )
+    conn.execute(
+        "INSERT INTO customers (id, name, phone_e164, marketing_opt_in, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+        ("cus_web", "Thalita Linda", "web:524b01caebe4", 0, now, now),
+    )
+    for thread_id, customer_id, phone in (
+        ("thr_real", "cus_real", "+5521980312450"),
+        ("thr_web", "cus_web", "web:524b01caebe4"),
+    ):
+        conn.execute(
+            """INSERT INTO whatsapp_threads
+               (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+               VALUES (?,?,?,?,?,?)""",
+            (thread_id, customer_id, phone, now, now, now),
+        )
+    conn.execute(
+        """INSERT INTO whatsapp_messages (id, thread_id, customer_id, direction, body, created_at)
+           VALUES (?,?,?,?,?,?)""",
+        ("msg_real", "thr_real", "cus_real", "in", "oi", now),
+    )
+    conn.execute(
+        """INSERT INTO whatsapp_messages (id, thread_id, customer_id, direction, body, created_at)
+           VALUES (?,?,?,?,?,?)""",
+        ("msg_web", "thr_web", "cus_web", "in", "cardápio", now + 1),
+    )
+    assert inbound.merge_duplicates(conn) == 1
+    customers = conn.execute("SELECT id FROM customers").fetchall()
+    assert [row["id"] for row in customers] == ["cus_real"]
+    threads = conn.execute("SELECT id FROM whatsapp_threads").fetchall()
+    assert [row["id"] for row in threads] == ["thr_real"]
+    messages = conn.execute("SELECT thread_id, customer_id FROM whatsapp_messages ORDER BY created_at").fetchall()
+    assert [(row["thread_id"], row["customer_id"]) for row in messages] == [
+        ("thr_real", "cus_real"),
+        ("thr_real", "cus_real"),
+    ]
+    conn.close()
+
+
+def test_sem_telefone_reaproveita_cliente_real_do_mesmo_nome() -> None:
+    conn = make_test_db()
+    now = 1_795_700_000_000
+    conn.execute(
+        "INSERT INTO customers (id, name, phone_e164, marketing_opt_in, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+        ("cus_real", "Thalita Linda", "+5521980312450", 0, now, now),
+    )
+    conn.execute(
+        """INSERT INTO whatsapp_threads
+           (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+           VALUES (?,?,?,?,?,?)""",
+        ("thr_real", "cus_real", "+5521980312450", now, now, now),
+    )
+    customer, thread = inbound._ensure_customer_thread(conn, {"name": "Thalita Linda", "phone": ""})
+    assert customer["id"] == "cus_real"
+    assert thread["id"] == "thr_real"
+    assert conn.execute("SELECT COUNT(*) AS n FROM customers").fetchone()["n"] == 1
+    conn.close()
+
+
 def test_visao_agregada() -> None:
     conn = make_test_db()
     inbound.ingest(conn, payload())
