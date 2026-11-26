@@ -32,6 +32,7 @@ from ..catalog.assistant import MenuAssistantError
 from ..catalog.kicardapio import CatalogImportError
 from ..customers import payment_methods
 from ..db import migrate, open_db, transaction
+from ..whatsapp import auto_reply as whatsapp_auto_reply
 from ..whatsapp import bidi as whatsapp_bidi
 from ..whatsapp import composer as whatsapp_composer
 from ..whatsapp import contacts as whatsapp_contacts
@@ -46,8 +47,11 @@ from ..expenses.classify import ExpenseError
 from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
 from ..kitchen import settings as kitchen_settings
+from ..maps import data as map_data
+from ..maps import geocode as map_geocode
 from ..money import brl_to_cents, cents_to_brl
 from ..notifications import notify_transition, public_base
+from ..orders import address as order_address
 from ..orders import ai as orders_ai
 from ..orders import delivery as order_delivery
 from ..orders import payment_intent as order_payment_intent
@@ -216,6 +220,7 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
         customer_methods = payment_methods.methods_for_customer(
             conn, row["customer_id"]
         )
+        address = order_address.address_for_order(conn, row["id"])
         orders.append(
             {
                 "id": row["id"],
@@ -223,6 +228,7 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "customer": row["customer"],
                 "phone": row["phone"],
                 "payment_methods": customer_methods,
+                "address": address,
                 "channel": row["channel"],
                 "status": row["status"],
                 "payment_status": row["payment_status"],
@@ -358,8 +364,13 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
         if meta.get("adjustment") == "discount":
             discount = meta
             break
+    address = order_address.address_for_order(conn, row["id"])
     return {
         "status": row["status"],
+        "endereco": address,
+        "endereco_formatado": order_address.format_address(address, separator=", ")
+        if address
+        else None,
         "desconto_aplicado": (
             {
                 "total_anterior": (
@@ -1267,6 +1278,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/app.js":
             self._file("app.js", "application/javascript; charset=utf-8")
             return
+        if self.path == "/vendor/leaflet/leaflet.js":
+            self._file("vendor/leaflet/leaflet.js", "application/javascript; charset=utf-8")
+            return
+        if self.path == "/vendor/leaflet/leaflet.css":
+            self._file("vendor/leaflet/leaflet.css", "text/css; charset=utf-8")
+            return
         if self.path == "/track.css":
             self._file("track.css", "text/css; charset=utf-8")
             return
@@ -1356,6 +1373,21 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
+        if parsed.path == "/api/map":
+            params = urllib.parse.parse_qs(parsed.query)
+            conn = _conn()
+            try:
+                self._json(
+                    200,
+                    map_data.map_points(
+                        conn, params.get("filter", ["todo"])[0]
+                    ),
+                )
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": str(error)})
+            finally:
+                conn.close()
+            return
         if parsed.path == "/api/indicators":
             params = urllib.parse.parse_qs(parsed.query)
             try:
@@ -1438,6 +1470,23 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/payment/pix-modal":
                 self._json(200, _set_pix_modal(conn, body))
+                return
+            if path == "/api/geo/reverse":
+                try:
+                    lat = float(body.get("lat"))
+                    lng = float(body.get("lng"))
+                except (TypeError, ValueError):
+                    raise ValueError("coordenadas inválidas")
+                self._json(
+                    200,
+                    {"ok": True, "location": map_geocode.reverse(lat, lng)},
+                )
+                return
+            if path == "/api/geo/geocode-missing":
+                result = map_geocode.geocode_missing(
+                    conn, int(body.get("limit") or 12)
+                )
+                self._json(200, {"ok": True, **result})
                 return
             if path == "/api/whatsapp/auto-reply":
                 result = whatsapp_settings.set_auto_reply(
@@ -1814,7 +1863,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle|print)", path)
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle|print|address)", path)
             if match:
                 order_id, action = match.groups()
                 if action == "transition":
@@ -1844,6 +1893,29 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, {"ok": True, "order": result})
                 elif action == "print":
                     self._json(200, {"ok": True, "job": printing.reprint(conn, order_id)})
+                elif action == "address":
+                    payload = dict(body)
+                    geocoded = False
+                    if payload.get("lat") in (None, "") or payload.get("lng") in (None, ""):
+                        found = map_geocode.forward(payload)
+                        if found:
+                            payload["lat"] = found["lat"]
+                            payload["lng"] = found["lng"]
+                            geocoded = True
+                            for field in (
+                                "street",
+                                "number",
+                                "district",
+                                "city",
+                                "state",
+                                "postal_code",
+                            ):
+                                if not payload.get(field) and found.get(field):
+                                    payload[field] = found[field]
+                    address = order_address.set_address(conn, order_id, payload)
+                    self._json(
+                        200, {"ok": True, "address": address, "geocoded": geocoded}
+                    )
                 else:
                     self._json(200, _charge(conn, order_id))
                 return
@@ -1906,6 +1978,12 @@ def main() -> int:
     threading.Thread(target=_mp_poll_loop, daemon=True).start()
     if os.environ.get("ANOTA_PRINT", "1") != "0":
         threading.Thread(target=printing.worker_loop, daemon=True).start()
+    if os.environ.get("ANOTA_AUTO_UPDATE", "1") != "0":
+        threading.Thread(
+            target=whatsapp_auto_reply.update_loop,
+            args=(DB_PATH,),
+            daemon=True,
+        ).start()
     if os.environ.get("ANOTA_BIDI", "1") != "0":
         threading.Thread(target=whatsapp_bidi.run_forever, args=(DB_PATH,), daemon=True).start()
     if os.environ.get("ANOTA_AI", "1") != "0":

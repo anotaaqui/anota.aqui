@@ -16,6 +16,7 @@ from ..alerts import add as add_alert
 from ..db import open_db
 from ..ids import uuid7
 from ..money import cents_to_brl
+from ..orders.address import address_for_order, format_address
 from ..paths import resolve_db_path
 
 NEW_STATUSES = ("paid_confirmed", "dispatched", "in_production")
@@ -222,6 +223,13 @@ def render_order(conn: sqlite3.Connection, order_id: str) -> str:
     lines.append(_clip(f"Cliente: {order['customer']}", width))
     if order.get("phone"):
         lines.append(_clip(f"Telefone: {order['phone']}", width))
+    address = address_for_order(conn, order_id)
+    if address:
+        lines.append(_clip("Endereço:", width))
+        for address_line in format_address(address).splitlines():
+            lines.append(_clip(f"  {address_line}", width))
+    elif order.get("status") == "out_for_delivery":
+        lines.append(_clip("ENDEREÇO NÃO INFORMADO", width))
     lines.append(_clip(f"Canal: {order.get('channel') or '-'}", width))
     lines.append(_separator(width))
 

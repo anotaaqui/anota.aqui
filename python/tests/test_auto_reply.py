@@ -1,8 +1,11 @@
+import os
+import tempfile
 import time
 
 from anota_core.customers import payment_methods
-from anota_core.db import make_test_db
+from anota_core.db import make_test_db, migrate, open_db
 from anota_core.orders.repo import create_order
+from anota_core.outbox import repo as outbox
 from anota_core.outbox.repo import ensure_customer
 from anota_core.payments.settings import set_pix_key
 from anota_core.whatsapp import auto_reply, composer, contacts
@@ -120,6 +123,55 @@ def test_processa_uma_vez_e_respeita_fornecedor(monkeypatch) -> None:
     contacts.set_kind(conn, customer["id"], "supplier")
     assert auto_reply._process(conn, "thr_auto", "msg_2", "quero uma marmita") is None
     conn.close()
+
+
+def test_envia_aviso_de_status_da_fila(monkeypatch) -> None:
+    path = tempfile.mktemp(suffix=".sqlite")
+    conn = open_db(path)
+    migrate(conn)
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Joao")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 2000, "qty": 1}],
+    )
+    item = outbox.enqueue(
+        conn,
+        theme="producao",
+        customer_id=customer["id"],
+        order_id=order["id"],
+        body="Seu pedido está em preparo. Chega rapidinho.",
+        event_key="in_production",
+        actor="system",
+    )
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    conn.close()
+
+    sent = []
+    monkeypatch.setattr(
+        composer,
+        "update_job",
+        lambda body, **kwargs: sent.append((body, kwargs)) or {"sent": True},
+    )
+    composer.mark_reader(True)
+    try:
+        auto_reply._update_worker(path, item["id"])
+    finally:
+        composer.mark_reader(False)
+
+    check = open_db(path)
+    row = check.execute(
+        "SELECT status, sent_evidence FROM outbox_items WHERE id = ?", (item["id"],)
+    ).fetchone()
+    assert row["status"] == "sent"
+    assert row["sent_evidence"] == "observed"
+    assert sent and sent[0][0].startswith("Seu pedido está em preparo")
+    check.close()
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
 
 
 def test_modo_llm_usa_resposta_do_modelo(monkeypatch) -> None:

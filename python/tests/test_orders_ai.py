@@ -93,6 +93,36 @@ def test_commit_ignora_item_fora_do_cardapio() -> None:
     conn.close()
 
 
+def test_commit_salva_endereco_do_pedido() -> None:
+    conn = make_test_db()
+    seed(conn)
+    result = orders_ai.commit(
+        conn,
+        "thr_1",
+        {
+            "intent": "new_order",
+            "items": [{"id": "it_frango", "qty": 1}],
+            "address": {
+                "street": "Rua das Palmeiras",
+                "number": "45",
+                "district": "Centro",
+                "city": "Niterói",
+                "state": "RJ",
+            },
+        },
+    )
+    order = get_order(conn, result["order_id"])
+    assert order["address_id"]
+    address = conn.execute(
+        "SELECT street, number, city FROM addresses WHERE id = ?",
+        (order["address_id"],),
+    ).fetchone()
+    assert address["street"] == "Rua das Palmeiras"
+    assert address["number"] == "45"
+    assert address["city"] == "Niterói"
+    conn.close()
+
+
 def test_auto_create_cria_pedido_quando_nao_existe(monkeypatch) -> None:
     conn = make_test_db()
     seed(conn)

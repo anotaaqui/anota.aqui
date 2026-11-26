@@ -110,6 +110,10 @@ def mark_reader(ready: bool) -> None:
         _READY.clear()
 
 
+def is_ready() -> bool:
+    return _READY.is_set()
+
+
 def fail_pending(message: str) -> None:
     while True:
         try:
@@ -231,6 +235,34 @@ def auto_reply_job(
     _JOBS.put(job)
     if not job.done.wait(timeout):
         raise ComposerError("tempo esgotado ao enviar a resposta automática")
+    if job.error:
+        raise ComposerError(job.error)
+    return job.result or {}
+
+
+def update_job(
+    body: str,
+    *,
+    phone: str | None = None,
+    expected_name: str | None = None,
+    timeout: float = 60,
+) -> dict[str, Any]:
+    """Envia um aviso de status; pode abrir a conversa do cliente."""
+    text = (body or "").strip()
+    if not text:
+        raise ComposerError("mensagem vazia")
+    if not _READY.is_set():
+        raise ComposerError("leitura BiDi offline; abra o Firefox pelo atalho anota.aqui")
+    job = _Job(
+        body=text,
+        phone=phone,
+        expected_name=expected_name,
+        auto_send=True,
+        allow_navigate=True,
+    )
+    _JOBS.put(job)
+    if not job.done.wait(timeout):
+        raise ComposerError("tempo esgotado ao enviar o aviso")
     if job.error:
         raise ComposerError(job.error)
     return job.result or {}

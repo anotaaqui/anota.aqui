@@ -8,6 +8,24 @@ const esc = (value) =>
 const money = (cents) => (Number(cents || 0) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const count = (value) => Number(value || 0).toLocaleString("pt-BR");
 
+function addressLines(address) {
+  if (!address) return [];
+  const line1 = [address.street, address.number].filter(Boolean).join(" ");
+  const withComplement = address.complement
+    ? `${line1}${line1 ? " - " : ""}${address.complement}`
+    : line1;
+  const city = [address.district, address.city].filter(Boolean).join(" - ");
+  const withState = address.state ? `${city}${city ? "/" : ""}${address.state}` : city;
+  const line2 = address.postal_code
+    ? `${withState}${withState ? " · " : ""}CEP ${address.postal_code}`
+    : withState;
+  return [withComplement, line2].filter(Boolean);
+}
+
+function addressText(address, separator = " · ") {
+  return addressLines(address).join(separator);
+}
+
 const onlyDigits = (value) => String(value || "").replace(/\D/g, "");
 
 function formatDocument(value) {
@@ -159,6 +177,7 @@ const VIEW_META = {
   orders: ["Pedidos", "Acompanhe e avance cada pedido."],
   kitchen: ["Cozinha", "Produção em tempo real, por etapa."],
   messages: ["Mensagens", "Leitura, triagem e caixa de saída do WhatsApp."],
+  map: ["Mapas", "Clientes e entregas no mapa com OpenStreetMap."],
   indicators: ["Indicadores", "Atendimento, horários, cozinha e entrega em números."],
   menu: ["Cardápio", "Categorias, itens e setores de produção."],
   payments: ["Pagamentos", "Manual com declaração do administrador ou Mercado Pago."],
@@ -171,6 +190,7 @@ const ICONS = {
   orders: '<path d="M7 3h10a2 2 0 0 1 2 2v16l-4-2-3 2-3-2-4 2V5a2 2 0 0 1 2-2Z"/><path d="M9 8h6M9 12h6"/>',
   kitchen: '<path d="M4 20h16"/><path d="M6 20V9a6 6 0 0 1 12 0v11"/><path d="M9 20v-6M15 20v-6"/>',
   messages: '<path d="M4 5h16v11H8l-4 4V5Z"/>',
+  map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Z"/><path d="M9 4v14M15 6v14"/>',
   indicators: '<path d="M4 20V11M10 20V4M16 20v-7M22 20H2"/>',
   menu: '<path d="M4 5h16M4 12h16M4 19h10"/>',
   payments: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/>',
@@ -316,6 +336,10 @@ const state = {
   indicatorDays: 30,
   indicatorLoading: false,
   settingsTab: "general",
+  mapData: null,
+  mapFilter: "todo",
+  mapInstance: null,
+  mapLoading: false,
   notifKnown: new Set(),
   notifOpen: false,
   notifInit: false,
@@ -563,7 +587,7 @@ function render() {
   $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" || data.expenses.month_count ? "" : "none";
   $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
 
-  const views = { overview, orders, kitchen, messages, indicators, menu, payments, mp, settings };
+  const views = { overview, orders, kitchen, messages, map: mapsView, indicators, menu, payments, mp, settings };
   const messageBox = state.view === "messages" ? document.querySelector(".wa-messages") : null;
   const stickToBottom = messageBox
     ? messageBox.scrollHeight - messageBox.scrollTop - messageBox.clientHeight < 48
@@ -581,6 +605,10 @@ function render() {
     else applyMpFilter();
   }
   if (state.view === "settings") applySettingsTab();
+  if (state.view === "map") {
+    ensureMap();
+    if (state.mapData) initMapView();
+  }
   applyKitchenMode();
   if (state.view === "indicators") ensureIndicators();
 }
@@ -771,6 +799,11 @@ function ticket(order, action, tolerance = 25) {
       <span class="timer ${tone}">${elapsed} min</span>
     </div>
     <div class="ticket-customer">${esc(order.customer)} · ${esc(CHANNEL[order.channel] || order.channel)}</div>
+    ${order.address
+      ? `<div class="ticket-address">${esc(addressText(order.address, " · "))}</div>`
+      : order.status === "out_for_delivery"
+        ? `<div class="ticket-address missing">Endereço não informado</div>`
+        : ""}
     <div class="ticket-items">
       ${(order.items || []).map((item) => {
         const itemMinutes = item.created_at ? minutesSince(item.created_at) : timing.total;
@@ -791,6 +824,156 @@ function ticket(order, action, tolerance = 25) {
       <span class="total">${money(order.total_cents)}</span>
       <div class="row">${pickup}${primary}<button class="btn sm ghost" data-action="open-order" data-id="${order.id}">Ver</button></div>
     </div>
+  </div>`;
+}
+
+async function loadMap(filter = state.mapFilter) {
+  if (state.mapLoading) return;
+  state.mapLoading = true;
+  try {
+    const response = await fetch(`/api/map?filter=${encodeURIComponent(filter)}`, {
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Falha ao carregar o mapa");
+    state.mapData = data;
+    state.mapFilter = data.filter || filter;
+    render();
+  } catch (error) {
+    toast(error.message || "Falha ao carregar o mapa", "bad");
+  } finally {
+    state.mapLoading = false;
+  }
+}
+
+function ensureMap() {
+  if (!state.mapData || state.mapData.filter !== state.mapFilter) {
+    loadMap(state.mapFilter);
+  }
+}
+
+function initMapView() {
+  const container = document.getElementById("map");
+  if (!container || !state.mapData) return;
+  if (!window.L) {
+    container.innerHTML = `<div class="map-empty">Leaflet não carregou.</div>`;
+    return;
+  }
+  if (state.mapInstance) {
+    state.mapInstance.remove();
+    state.mapInstance = null;
+  }
+  const map = L.map(container, { zoomControl: true }).setView([-14.235, -51.925], 4);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }).addTo(map);
+  const points = [];
+  for (const customer of state.mapData.customers || []) {
+    if (customer.lat == null || customer.lng == null) continue;
+    const marker = L.circleMarker([customer.lat, customer.lng], {
+      radius: 7,
+      color: "#2f6fed",
+      weight: 2,
+      fillColor: "#2f6fed",
+      fillOpacity: 0.65,
+    }).addTo(map);
+    marker.bindPopup(`
+      <strong>${esc(customer.name)}</strong><br>
+      ${customer.phone ? `${esc(customer.phone)}<br>` : ""}
+      ${addressLines(customer.address).map((line) => esc(line)).join("<br>")}
+    `);
+    points.push([customer.lat, customer.lng]);
+  }
+  const orderColor = (order) => {
+    if (order.payment_status === "pending") return "#d64545";
+    if (order.status === "out_for_delivery") return "#2f6fed";
+    if (["delivered", "picked_up"].includes(order.status)) return "#2f9e6e";
+    return "#e08a1e";
+  };
+  for (const order of state.mapData.orders || []) {
+    if (order.lat == null || order.lng == null) continue;
+    const marker = L.circleMarker([order.lat, order.lng], {
+      radius: 8,
+      color: orderColor(order),
+      weight: 2,
+      fillColor: orderColor(order),
+      fillOpacity: 0.7,
+    }).addTo(map);
+    marker.bindPopup(`
+      <strong>#${order.number} · ${esc(order.customer)}</strong><br>
+      ${esc((STATUS[order.status] || [order.status])[0])} · ${money(order.total_cents)}<br>
+      ${addressLines(order.address).map((line) => esc(line)).join("<br>")}<br>
+      <button class="btn sm" data-action="open-order" data-id="${esc(order.id)}">Abrir pedido</button>
+    `);
+    points.push([order.lat, order.lng]);
+  }
+  if (points.length) {
+    map.fitBounds(points, { padding: [30, 30], maxZoom: 16 });
+  }
+  map.on("click", async (event) => {
+    const popup = L.popup()
+      .setLatLng(event.latlng)
+      .setContent("Buscando endereço no OpenStreetMap...")
+      .openOn(map);
+    try {
+      const response = await fetch("/api/geo/reverse", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lat: event.latlng.lat, lng: event.latlng.lng }),
+      });
+      const data = await response.json();
+      const location = data.location;
+      popup.setContent(
+        location
+          ? `<strong>${esc(location.display_name || "Local")}</strong><br>${esc(location.street || "")} ${esc(location.number || "")}<br>${esc(location.city || "")}`
+          : "Não foi possível identificar o endereço.",
+      );
+    } catch {
+      popup.setContent("Falha ao consultar o OpenStreetMap.");
+    }
+  });
+  state.mapInstance = map;
+  requestAnimationFrame(() => map.invalidateSize());
+}
+
+function mapsView() {
+  const data = state.mapData;
+  const filters = [
+    ["customers", "Clientes cadastrados"],
+    ["todo", "Entregas a realizar"],
+    ["progress", "Em andamento"],
+    ["delivered", "Entregues"],
+    ["receivable", "A receber"],
+    ["all", "Todos os pedidos"],
+  ];
+  if (!data) {
+    return `
+    <div class="page-head"><div><h2>Mapas</h2><p>Clientes e entregas no mapa com OpenStreetMap.</p></div></div>
+    <div class="toolbar">${filters.map(([id, label]) => `<button class="chip ${state.mapFilter === id ? "active" : ""}" data-action="map-filter" data-filter="${id}">${label}</button>`).join("")}</div>
+    <div class="card"><div class="empty"><strong>Carregando mapa</strong>Buscando clientes e entregas.</div></div>`;
+  }
+  const points = (data.customers?.length || 0) + (data.orders?.length || 0);
+  return `
+  <div class="page-head"><div><h2>Mapas</h2><p>OpenStreetMap · ${count(points)} ponto(s) com coordenadas.</p></div></div>
+  <div class="toolbar">
+    ${filters.map(([id, label]) => `<button class="chip ${state.mapFilter === id ? "active" : ""}" data-action="map-filter" data-filter="${id}">${label}${data.counts?.[id] != null ? ` · ${count(data.counts[id])}` : ""}</button>`).join("")}
+  </div>
+  ${data.missing_addresses ? `<div class="note"><span>${icon("info", 18)}</span><div>${count(data.missing_addresses)} pedido(s) ativo(s) sem endereço. Abra o pedido e adicione o endereço para aparecer no mapa.</div></div>` : ""}
+  <div class="row" style="margin-bottom:10px">
+    <button class="btn sm ghost" data-action="map-geocode">Buscar coordenadas dos endereços</button>
+    <span class="hint muted-2">OpenStreetMap/Nominatim · precisa de internet</span>
+  </div>
+  <div class="card map-card">
+    <div id="map"></div>
+    ${!points ? `<div class="map-empty">Nenhum ponto com coordenadas neste filtro.</div>` : ""}
+  </div>
+  <div class="map-legend">
+    <span><i class="dot-customer"></i>Cliente</span>
+    <span><i class="dot-todo"></i>Entrega a realizar</span>
+    <span><i class="dot-progress"></i>Em andamento</span>
+    <span><i class="dot-delivered"></i>Entregue</span>
+    <span><i class="dot-pending"></i>Pagamento pendente</span>
   </div>`;
 }
 
@@ -1219,6 +1402,7 @@ function waOrderCard(order) {
       : "Pedido novo";
   return `<div class="wa-order">
     <div class="wa-order-head"><strong>Pedido detectado</strong><span class="badge b-info">${esc(intent)}</span></div>
+    ${order.address ? `<div class="help">Entrega: ${esc(addressText(order.address, " · "))}</div>` : ""}
     <div class="wa-order-items">
       ${(order.items || []).map((item) => `<div class="wa-order-item">
         <span>${item.qty}× ${esc(item.name)}</span>
@@ -2261,6 +2445,7 @@ function settings(data) {
         </label>
       </div>
       <div class="help">O sistema varre mensagens novas, separa pedido, saudação, pagamento, dúvida e reclamação, e responde apenas clientes. Fornecedor e contatos marcados como "outro" ficam de fora.</div>
+      <div class="help">Com esta opção ligada, os avisos de status (em preparo, pronto, saiu para entrega, entregue) também são enviados automaticamente.</div>
       <div class="note privacy" style="margin-top:10px">
         <span>${icon("info", 18)}</span>
         <div>O envio usa sua conta do WhatsApp e é de sua responsabilidade. Com o toggle desligado, nada é enviado.</div>
@@ -2406,6 +2591,16 @@ function renderDrawer() {
     </div>
     <div class="drawer-body">
       <div><div class="section-label">Status</div>${badge(order.status)}</div>
+
+      <div>
+        <div class="section-label">Entrega</div>
+        ${order.address
+          ? `<div class="address-box">${addressLines(order.address).map((line) => `<div>${esc(line)}</div>`).join("")}</div>`
+          : `<div class="muted-2" style="font-size:12px">Endereço ainda não informado.</div>`}
+        <div class="row" style="margin-top:8px">
+          <button class="btn sm ghost" data-action="order-address" data-id="${order.id}">${order.address ? "Editar endereço" : "Adicionar endereço"}</button>
+        </div>
+      </div>
 
       <div>
         <div class="section-label">Itens</div>
@@ -3010,6 +3205,43 @@ function openOrder(id) {
   renderDrawer();
 }
 
+function addressModal(order) {
+  const current = order.address || {};
+  openModal({
+    title: order.address
+      ? `Editar endereço do pedido #${order.number}`
+      : `Adicionar endereço ao pedido #${order.number}`,
+    body: `
+      <p class="muted" style="margin:0 0 12px;font-size:13px">O endereço aparece no card do pedido, na cozinha e na comanda impressa.</p>
+      <div class="form-grid">
+        <label class="field" style="grid-column:1/-1"><span>Rua ou avenida</span><input class="input" id="addr-street" value="${esc(current.street || "")}" autocomplete="off" placeholder="Rua das Flores"></label>
+        <label class="field"><span>Número</span><input class="input" id="addr-number" value="${esc(current.number || "")}" autocomplete="off" placeholder="123"></label>
+        <label class="field"><span>Complemento</span><input class="input" id="addr-complement" value="${esc(current.complement || "")}" autocomplete="off" placeholder="Apto 12, casa, referência"></label>
+        <label class="field"><span>Bairro</span><input class="input" id="addr-district" value="${esc(current.district || "")}" autocomplete="off"></label>
+        <label class="field"><span>Cidade</span><input class="input" id="addr-city" value="${esc(current.city || "")}" autocomplete="off"></label>
+        <label class="field"><span>Estado</span><input class="input" id="addr-state" value="${esc(current.state || "")}" autocomplete="off" maxlength="2" placeholder="RJ"></label>
+        <label class="field"><span>CEP</span><input class="input" id="addr-postal" value="${esc(current.postal_code || "")}" autocomplete="off"></label>
+      </div>`,
+    confirmLabel: "Salvar endereço",
+    onConfirm: async () => {
+      const payload = {
+        street: ($("#addr-street")?.value || "").trim(),
+        number: ($("#addr-number")?.value || "").trim(),
+        complement: ($("#addr-complement")?.value || "").trim(),
+        district: ($("#addr-district")?.value || "").trim(),
+        city: ($("#addr-city")?.value || "").trim(),
+        state: ($("#addr-state")?.value || "").trim().toUpperCase(),
+        postal_code: ($("#addr-postal")?.value || "").trim(),
+      };
+      if (!payload.street) throw new Error("Informe a rua do endereço");
+      await api(`/api/orders/${order.id}/address`, payload);
+      closeModal();
+      await load();
+      toast("Endereço salvo", "ok");
+    },
+  });
+}
+
 async function confirmPayment(id) {
   const order = state.data.orders.find((item) => item.id === id);
   if (!order) return;
@@ -3380,6 +3612,8 @@ document.addEventListener("click", async (event) => {
             notes: item.notes,
           })),
           notes: order.notes,
+          fulfillment: order.fulfillment,
+          address: order.address,
           delivery_fee_cents: order.delivery_fee_cents,
           discount_cents: order.discount_cents,
         });
@@ -3400,6 +3634,12 @@ document.addEventListener("click", async (event) => {
     case "open-order":
       openOrder(id);
       break;
+
+    case "order-address": {
+      const order = (state.data?.orders || []).find((item) => item.id === id);
+      if (order) addressModal(order);
+      break;
+    }
 
     case "dismiss-kitchen":
       if (id) dismissKitchenNode(id);
@@ -3645,6 +3885,25 @@ document.addEventListener("click", async (event) => {
     case "mp-period":
       await loadMp(Number(target.dataset.days));
       break;
+
+    case "map-filter":
+      state.mapFilter = target.dataset.filter || "todo";
+      state.mapData = null;
+      render();
+      await loadMap(state.mapFilter);
+      break;
+
+    case "map-geocode": {
+      try {
+        const result = await api("/api/geo/geocode-missing", { limit: 12 });
+        toast(`${result.updated} endereço(s) localizado(s)`, "ok");
+        state.mapData = null;
+        await loadMap(state.mapFilter);
+      } catch (error) {
+        toast(error.message || "Falha ao buscar coordenadas", "bad");
+      }
+      break;
+    }
 
     case "indicator-period":
       state.indicatorDays = Number(target.dataset.days) || 30;
@@ -4239,6 +4498,7 @@ setInterval(() => {
 
 setInterval(() => {
   if (document.hidden) return;
+  if (state.view === "map") return;
   const active = document.activeElement;
   if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
   load();

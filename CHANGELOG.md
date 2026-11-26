@@ -5,6 +5,21 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.37] - 2026-11-26
+
+### Adicionado
+- **Coleta de endereço** na conversa (LLM e heurística), edição no card do pedido e exibição na cozinha e na comanda impressa.
+- Aviso vermelho na cozinha quando uma entrega está sem endereço.
+- **Aba Mapas** com Leaflet e tiles do OpenStreetMap, filtros de clientes cadastrados, entregas a realizar, em andamento, entregues, a receber e todos os pedidos.
+- Geocodificação forward ao salvar endereço e reverse ao clicar no mapa, usando Nominatim/OpenStreetMap.
+- Botão para geocodificar endereços sem coordenadas.
+
+### Corrigido
+- Avisos de status (em preparo, pronto, saiu para entrega, entregue) agora são enviados automaticamente quando a resposta automática está ligada, em vez de ficarem parados na caixa de saída.
+
+### Verificação
+- 163 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.36] - 2026-11-26
 
 ### Ajustado

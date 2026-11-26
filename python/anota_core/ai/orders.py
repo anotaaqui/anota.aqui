@@ -22,6 +22,15 @@ Responda SOMENTE JSON válido:
   "items": [{"id":"id-do-item","qty":1,"notes":"sem cebola"}],
   "notes": "observação do pedido",
   "fulfillment": "delivery" | "pickup" | null,
+  "address": {
+    "street": "rua ou avenida",
+    "number": "número",
+    "complement": "apto, casa, referência",
+    "district": "bairro",
+    "city": "cidade",
+    "state": "UF",
+    "postal_code": "CEP"
+  },
   "discount_cents": 0,
   "stated_total_cents": null,
   "confidence": 0.0
@@ -38,7 +47,11 @@ Regras duras:
   genérica, assunto pessoal). Nesse caso, items vazio.
 - "items[].notes": detalhes por item, como "sem cebola", "bem passado",
   "adicional de bacon", "sem salada".
-- "notes": detalhes do pedido inteiro, endereço, ponto de referência, troco.
+- "notes": detalhes do pedido inteiro, ponto de referência, troco.
+- "address": preencha SOMENTE se o cliente informou o endereço. Nunca invente
+  rua, número, bairro, cidade ou CEP. Se faltar algum campo, deixe null.
+- "fulfillment": "delivery" quando o cliente pedir entrega; "pickup" quando
+  disser que vai buscar/retirar; null se não estiver claro.
 - "discount_cents" e "stated_total_cents" só quando o cliente ou o atendente
   informar explicitamente um desconto ou valor. Caso contrário, 0 e null.
 - qty entre 1 e 20. Confiança de 0 a 1.

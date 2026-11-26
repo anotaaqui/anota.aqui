@@ -19,6 +19,7 @@ from ..ai import settings as ai_settings
 from ..catalog.context import menu_context
 from ..db import open_db
 from ..money import cents_to_brl
+from ..outbox import repo as outbox
 from ..payments.settings import snapshot as payment_snapshot
 from ..paths import resolve_db_path
 from . import composer, contacts
@@ -364,6 +365,119 @@ def _process(
         flush=True,
     )
     return {"kind": kind, "body": reply, "sent": bool(result.get("sent"))}
+
+
+STATUS_KEYS = (
+    "paid",
+    "in_production",
+    "ready",
+    "out_for_delivery",
+    "delivered",
+    "canceled",
+    "refunded",
+)
+_IN_FLIGHT: set[str] = set()
+_IN_FLIGHT_LOCK = threading.Lock()
+
+
+def _update_worker(db_path: str, item_id: str) -> None:
+    conn = None
+    try:
+        conn = open_db(db_path)
+        if not auto_settings.enabled(conn):
+            return
+        item = conn.execute(
+            "SELECT * FROM outbox_items WHERE id = ?", (item_id,)
+        ).fetchone()
+        if item is None or item["status"] != "queued":
+            return
+        if item["event_key"] not in STATUS_KEYS:
+            return
+        customer = conn.execute(
+            """SELECT name, phone_e164 FROM customers WHERE id = ?""",
+            (item["customer_id"],),
+        ).fetchone()
+        if customer is None or not customer["phone_e164"]:
+            outbox.mark_blocked(
+                conn, item_id, "auto: cliente sem telefone", actor="system"
+            )
+            return
+        if not composer.is_ready():
+            return
+        try:
+            composer.update_job(
+                item["body"],
+                phone=customer["phone_e164"],
+                expected_name=customer["name"],
+            )
+        except Exception as error:  # noqa: BLE001
+            message = str(error).lower()
+            if "offline" in message or "tempo esgotado" in message:
+                return
+            outbox.mark_blocked(
+                conn, item_id, f"auto: {str(error)[:200]}", actor="system"
+            )
+            return
+        outbox.mark_inserting(conn, item_id, actor="system")
+        outbox.mark_inserted(conn, item_id, actor="system")
+        outbox.mark_sent(conn, item_id, evidence="observed", actor="system")
+        print(
+            f"[auto] aviso enviado para {customer['name']}: {item['event_key']}",
+            flush=True,
+        )
+    except Exception as error:  # noqa: BLE001
+        print(f"[auto] aviso: {str(error)[:160]}", flush=True)
+    finally:
+        with _IN_FLIGHT_LOCK:
+            _IN_FLIGHT.discard(item_id)
+        if conn is not None:
+            conn.close()
+
+
+def flush_pending_updates(
+    conn: sqlite3.Connection, db_path: str | None = None
+) -> int:
+    if not auto_settings.enabled(conn):
+        return 0
+    target = str(db_path or resolve_db_path())
+    placeholders = ",".join("?" for _ in STATUS_KEYS)
+    rows = conn.execute(
+        f"""SELECT id FROM outbox_items
+            WHERE status = 'queued' AND order_id IS NOT NULL
+              AND event_key IN ({placeholders})
+            ORDER BY created_at LIMIT 5""",
+        STATUS_KEYS,
+    ).fetchall()
+    started = 0
+    for row in rows:
+        item_id = row["id"]
+        with _IN_FLIGHT_LOCK:
+            if item_id in _IN_FLIGHT:
+                continue
+            _IN_FLIGHT.add(item_id)
+        started += 1
+        threading.Thread(
+            target=_update_worker,
+            args=(target, item_id),
+            daemon=True,
+            name="auto-update",
+        ).start()
+    return started
+
+
+def update_loop(db_path: str | None = None) -> None:
+    target = str(db_path or resolve_db_path())
+    while True:
+        conn = None
+        try:
+            conn = open_db(target)
+            flush_pending_updates(conn, target)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            if conn is not None:
+                conn.close()
+        time.sleep(5)
 
 
 def _worker(db_path: str, thread_id: str, message_id: str, text: str) -> None:

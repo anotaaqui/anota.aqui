@@ -6,6 +6,7 @@ desconto e total e cria o rascunho. Nenhum preço vem do modelo.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import time
 import unicodedata
@@ -17,6 +18,7 @@ from ..catalog import context as catalog_context
 from ..db import transaction
 from ..ids import uuid7
 from ..whatsapp import contacts
+from . import address as order_address
 from .repo import create_order, transition_order
 
 EDITABLE_STATUSES = ("draft", "quoted", "awaiting_payment")
@@ -82,6 +84,34 @@ def _recent_orders(conn: sqlite3.Connection, customer_id: str, limit: int = 5) -
     return result
 
 
+ADDRESS_RE = re.compile(
+    r"\b(rua|avenida|av\.?|travessa|tv\.?|alameda|estrada|rodovia)\s+"
+    r"([^\n,;]+?)[,\s]+(?:n[º°o]?\.?\s*)?(\d{1,5}[a-zA-Z]?)\b",
+    re.IGNORECASE,
+)
+
+
+def _heuristic_address(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for message in reversed(messages):
+        body = str(message.get("body") or "")
+        match = ADDRESS_RE.search(body)
+        if match:
+            return {
+                "street": f"{match.group(1)} {match.group(2)}".strip(),
+                "number": match.group(3),
+            }
+    return None
+
+
+def _heuristic_fulfillment(messages: list[dict[str, Any]]) -> str | None:
+    text = " ".join(str(message.get("body") or "") for message in messages[-6:]).lower()
+    if any(word in text for word in ("retirar", "retirada", "buscar", "vou buscar")):
+        return "pickup"
+    if any(word in text for word in ("entregar", "entrega", "entregador")):
+        return "delivery"
+    return None
+
+
 def detect(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
     if not ai_settings.ready(conn):
         raise OrderAIError("ative a triagem com LLM em Ajustes para detectar pedidos")
@@ -123,6 +153,12 @@ def detect(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
 
     intent = extraction["intent"]
     reference = _reference_order(recent, extraction.get("reference_order"))
+    address = extraction.get("address")
+    if not isinstance(address, dict) or not address.get("street"):
+        address = _heuristic_address(messages)
+    fulfillment = extraction.get("fulfillment") or _heuristic_fulfillment(messages)
+    if address and not fulfillment:
+        fulfillment = "delivery"
     if intent == "not_order":
         return {
             "intent": "not_order",
@@ -133,7 +169,8 @@ def detect(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
             "discount_cents": 0,
             "total_cents": 0,
             "notes": extraction.get("notes"),
-            "fulfillment": extraction.get("fulfillment"),
+            "fulfillment": fulfillment,
+            "address": address,
             "confidence": extraction.get("confidence", 0),
             "contact": dict(customer),
             "reason": "A conversa não parece um pedido.",
@@ -156,7 +193,8 @@ def detect(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
             "discount_cents": 0,
             "total_cents": 0,
             "notes": extraction.get("notes"),
-            "fulfillment": extraction.get("fulfillment"),
+            "fulfillment": fulfillment,
+            "address": address,
             "confidence": extraction.get("confidence", 0),
             "contact": dict(customer),
             "reason": "Nenhum item do cardápio foi identificado no pedido.",
@@ -179,7 +217,8 @@ def detect(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
         "discount_cents": discount,
         "total_cents": total,
         "notes": extraction.get("notes"),
-        "fulfillment": extraction.get("fulfillment"),
+        "fulfillment": fulfillment,
+        "address": address,
         "confidence": extraction.get("confidence", 0),
         "contact": dict(customer),
     }
@@ -234,6 +273,14 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
                    WHERE id = ?""",
                 (subtotal, fee, discount, subtotal + fee - discount, payload.get("notes"), now, reference["id"]),
             )
+        address = payload.get("address")
+        if isinstance(address, dict) and address.get("street"):
+            try:
+                order_address.set_address(
+                    conn, reference["id"], address, actor_ref="ia:pedido"
+                )
+            except order_address.AddressError:
+                pass
         # O pedido continua em rascunho até o pagamento ser confirmado.
         return {
             "order_id": reference["id"],
@@ -252,6 +299,14 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
         notes=payload.get("notes"),
         created_by="ia:pedido",
     )
+    address = payload.get("address")
+    if isinstance(address, dict) and address.get("street"):
+        try:
+            order_address.set_address(
+                conn, order["id"], address, actor_ref="ia:pedido"
+            )
+        except order_address.AddressError:
+            pass
     # O pedido nasce em rascunho. Só entra na cozinha depois do pagamento.
     return {
         "order_id": order["id"],
@@ -305,6 +360,8 @@ def auto_create(conn: sqlite3.Connection, thread_id: str, texts: list[str]) -> d
             for item in proposal["items"]
         ],
         "notes": proposal.get("notes"),
+        "fulfillment": proposal.get("fulfillment"),
+        "address": proposal.get("address"),
         "delivery_fee_cents": int(proposal.get("delivery_fee_cents") or 0),
         "discount_cents": int(proposal.get("discount_cents") or 0),
     }
