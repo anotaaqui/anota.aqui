@@ -8,7 +8,7 @@ Site: https://zionfm.github.io/
 
 Um produto que roda na ponta, sem nuvem no caminho crítico:
 
-- **Console local (Python)** — pedidos, cozinha (KDS), mensagens, cardápio, pagamentos, painel do Mercado Pago e temas.
+- **Console local (Python)** — pedidos, cozinha (KDS), mensagens, cardápio, pagamentos, painel do Mercado Pago com gastos e temas.
 - **Extensão Firefox (MV3)** — ponte para o WhatsApp Web (compor sem enviar); console embarcado no futuro.
 - **anota-core (companion local)** — SQLite, máquina de estados do pedido, preço, fila ESC/POS, auditoria, servidor MCP.
 - **OpenCode** — backend de agentes/skills/scripts, consumindo o MCP.

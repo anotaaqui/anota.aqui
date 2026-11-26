@@ -5,6 +5,22 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.8] - 2026-11-26
+
+### Adicionado
+- **Painel de gastos** no Mercado Pago: categorias, fornecedores, regras automáticas, KPIs, quebra por categoria/fornecedor e filtros por período, tipo de pessoa, categoria e busca.
+- **Importação do extrato Dinheiro em conta** do Mercado Pago (CSV), com detecção de saídas, deduplicação por `SOURCE_ID` e leitura de UTF-8 ou Windows-1252.
+- **Lançamento manual** de gastos, classificação de qualquer saída e criação de regra a partir da descrição.
+- Separação **pessoa jurídica / pessoa física** pelo documento, com categoria obrigatória para CNPJ e aviso de pendências.
+- Migração 009 com 10 categorias e 24 regras iniciais.
+
+### Alterado
+- Landing page troca chamadas de demonstração, contato e vendas por aviso de repositório público em breve; a página de termos de uso dá lugar à licença MIT.
+- README e roadmap registram o painel de gastos.
+
+### Verificação
+- 73 testes Python, 48 testes TypeScript, schema 9, invariantes e varredura de credenciais verdes.
+
 ## [0.2.0-dev.7] - 2026-11-26
 
 ### Segurança

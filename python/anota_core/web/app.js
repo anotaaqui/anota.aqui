@@ -192,6 +192,13 @@ const state = {
   mpData: null,
   mpFilter: "all",
   mpQuery: "",
+  mpTab: "in",
+  exData: null,
+  exDays: 30,
+  exPerson: "all",
+  exCategory: "all",
+  exQuery: "",
+  exRequestId: 0,
   notifications: [],
   notifKnown: new Set(),
   notifOpen: false,
@@ -259,13 +266,16 @@ function render() {
   $("#nav-orders").textContent = openOrders.length ? String(openOrders.length) : "";
   $("#nav-kitchen").textContent = kitchenOrders.length ? String(kitchenOrders.length) : "";
   $("#nav-messages").textContent = data.metrics.unanswered ? String(data.metrics.unanswered) : "";
-  $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" ? "" : "none";
+  $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" || data.expenses.month_count ? "" : "none";
   $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
 
   const views = { overview, orders, kitchen, messages, menu, payments, mp, settings };
   $("#view").innerHTML = (views[state.view] || overview)(data);
   renderDrawer();
-  if (state.view === "mp") applyMpFilter();
+  if (state.view === "mp") {
+    if (state.mpTab === "out") ensureExpenses();
+    else applyMpFilter();
+  }
 }
 
 function kpi(label, value, sub, iconName) {
@@ -544,7 +554,19 @@ function payments(data) {
   </div>`;
 }
 
+function mpTabs() {
+  const pending = Number(state.data?.expenses?.uncategorized_pj || 0);
+  return `<div class="mp-tabs" role="tablist" aria-label="Mercado Pago">
+    <button class="tab ${state.mpTab === "in" ? "active" : ""}" data-action="mp-tab" data-tab="in" role="tab" aria-selected="${state.mpTab === "in"}">Recebimentos</button>
+    <button class="tab ${state.mpTab === "out" ? "active" : ""}" data-action="mp-tab" data-tab="out" role="tab" aria-selected="${state.mpTab === "out"}">Gastos${pending ? `<span class="tab-badge">${pending}</span>` : ""}</button>
+  </div>`;
+}
+
 function mp(data) {
+  return state.mpTab === "out" ? expensesView() : mpIncoming(data);
+}
+
+function mpIncoming(data) {
   const panel = state.mpData && state.mpData.period_days === state.mpDays ? state.mpData : data.mp;
   const configured = panel.configured;
   const source = panel.source;
@@ -552,6 +574,7 @@ function mp(data) {
   if (source === "empty") {
     return `
     <div class="page-head"><div><h2>Mercado Pago</h2><p>Transações Pix da conta, independentes dos pedidos.</p></div></div>
+    ${mpTabs()}
     <div class="card"><div class="empty">
       <strong>${configured ? "Nenhuma transação sincronizada" : "Mercado Pago não configurado"}</strong>
       ${configured
@@ -589,6 +612,8 @@ function mp(data) {
       ${configured ? `<button class="btn" data-action="mp-sync">${icon("refresh", 14)} Sincronizar</button>` : `<button class="btn" data-action="mp-demo">Gerar exemplo</button>`}
     </div>
   </div>
+
+  ${mpTabs()}
 
   <div class="toolbar">
     ${[7, 30, 90].map((days) => `<button class="chip ${state.mpDays === days ? "active" : ""}" data-action="mp-period" data-days="${days}">${days} dias</button>`).join("")}
@@ -656,6 +681,434 @@ function mp(data) {
   </div>
 
   <p class="muted-2" style="font-size:11.5px;margin-top:14px">Fonte: conta do Mercado Pago. Transações sem pedido continuam visíveis; o vínculo é opcional e não altera o histórico da plataforma.</p>`;
+}
+
+/* ── gastos ─────────────────────────────────────────────────────────────── */
+
+function todayISO() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function parseMoneyInput(value) {
+  let text = String(value || "").replace(/[^\d,.-]/g, "").trim();
+  if (!text) return null;
+  const negative = text.startsWith("-") || (text.startsWith("(") && text.endsWith(")"));
+  text = text.replace(/[()-]/g, "");
+  if (text.includes(",") && text.includes(".")) {
+    text = text.lastIndexOf(",") > text.lastIndexOf(".")
+      ? text.replace(/\./g, "").replace(",", ".")
+      : text.replace(/,/g, "");
+  } else if (text.includes(",")) {
+    text = text.replace(",", ".");
+  }
+  const number = Number(text);
+  if (!Number.isFinite(number) || number <= 0) return null;
+  const cents = Math.round(number * 100);
+  return negative ? null : cents;
+}
+
+function personBadge(type) {
+  const map = {
+    pj: ["PJ", "b-info", "Pessoa jurídica"],
+    pf: ["PF", "b-warn", "Pessoa física"],
+    unknown: ["—", "b-muted", "Não identificado"],
+  };
+  const [label, tone, title] = map[type] || map.unknown;
+  return `<span class="badge ${tone}" title="${title}">${label}</span>`;
+}
+
+function categoryOptions(selected = "", allowEmpty = true) {
+  const categories = state.exData?.categories || [];
+  const empty = allowEmpty ? `<option value="">Sem categoria</option>` : "";
+  return empty + categories.map((category) =>
+    `<option value="${esc(category.id)}" ${category.id === selected ? "selected" : ""}>${esc(category.name)}</option>`
+  ).join("");
+}
+
+function vendorDatalist() {
+  const vendors = state.exData?.vendors || [];
+  return `<datalist id="ex-vendor-list">${vendors.map((vendor) =>
+    `<option value="${esc(vendor.name)}" data-doc="${esc(vendor.document || "")}" data-category="${esc(vendor.default_category_id || "")}" data-person="${esc(vendor.person_type)}"></option>`
+  ).join("")}</datalist>`;
+}
+
+function ensureExpenses() {
+  if (state.exData) return;
+  loadExpenses(state.exDays, { quiet: true });
+}
+
+function applyExpenseStats(result) {
+  state.exData = result;
+  if (state.data?.expenses && result?.totals) {
+    state.data.expenses.uncategorized_pj = result.totals.uncategorized_pj;
+    state.data.expenses.month_count = result.totals.count;
+    state.data.expenses.month_cents = result.totals.amount_cents;
+  }
+}
+
+function expenseFilterPayload() {
+  return {
+    days: state.exDays,
+    person: state.exPerson !== "all" ? state.exPerson : null,
+    category: state.exCategory !== "all" ? state.exCategory : null,
+    query: state.exQuery || null,
+  };
+}
+
+async function loadExpenses(days = state.exDays, { quiet = false } = {}) {
+  const requestId = (state.exRequestId = (state.exRequestId || 0) + 1);
+  try {
+    const params = new URLSearchParams({ days: String(days) });
+    if (state.exPerson !== "all") params.set("person", state.exPerson);
+    if (state.exCategory !== "all") params.set("category", state.exCategory);
+    if (state.exQuery) params.set("query", state.exQuery);
+    const response = await fetch(`/api/expenses?${params.toString()}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("Falha ao carregar gastos");
+    const data = await response.json();
+    if (requestId !== state.exRequestId) return;
+    state.exDays = days;
+    state.exData = data;
+    render();
+  } catch (error) {
+    if (requestId === state.exRequestId && !quiet) toast(error.message || "Falha ao carregar gastos", "bad");
+  }
+}
+
+function expensesView() {
+  const ex = state.exData;
+  const head = `
+  <div class="page-head">
+    <div><h2>Mercado Pago</h2><p>Recebimentos e saídas da operação.</p></div>
+    <div class="row">
+      <button class="btn" data-action="ex-import">Importar extrato</button>
+      <button class="btn primary" data-action="ex-new">Lançar gasto</button>
+    </div>
+  </div>
+  ${mpTabs()}`;
+
+  if (!ex) {
+    setTimeout(ensureExpenses, 0);
+    return `${head}<div class="card"><div class="empty"><strong>Carregando gastos</strong>Lendo as saídas do período.</div></div>`;
+  }
+
+  const totals = ex.totals;
+  const maxCategory = Math.max(1, ...ex.by_category.map((item) => item.amount_cents));
+  const maxSeries = Math.max(1, ...ex.series.map((item) => item.amount_cents));
+  const personTotal = Math.max(1, totals.amount_cents);
+  const percent = (value) => Math.round((100 * value) / personTotal);
+
+  const categoryRows = ex.by_category.length
+    ? ex.by_category.map((item) => {
+      const categoryId = item.id === "none" ? "uncategorized" : item.id;
+      return `
+      <button class="cat-row ${state.exCategory === categoryId ? "active" : ""}" data-action="ex-category" data-id="${esc(item.id)}">
+        <span class="cat-name">${esc(item.name)}<small>${item.count}</small></span>
+        <span class="cat-bar"><i style="width:${Math.max(2, Math.round((100 * item.amount_cents) / maxCategory))}%"></i></span>
+        <span class="cat-val">${money(item.amount_cents)}</span>
+      </button>`;
+    }).join("")
+    : `<div class="empty" style="padding:22px">Sem saídas no período.</div>`;
+
+  const vendorRows = ex.by_vendor.length
+    ? ex.by_vendor.map((item) => `
+      <div class="vendor-row">
+        <div class="vendor-id"><strong>${esc(item.name)}</strong><span>${item.count} lançamento(s)</span></div>
+        ${personBadge(item.person_type)}
+        <span class="num">${money(item.amount_cents)}</span>
+      </div>`).join("")
+    : `<div class="empty" style="padding:22px">Nenhum fornecedor identificado.</div>`;
+
+  const rows = ex.expenses.length
+    ? ex.expenses.map((item) => `
+      <tr class="${item.person_type === "pj" && !item.category_id ? "row-alert" : ""}">
+        <td data-label="Data" class="muted-2 nowrap">${new Date(item.date).toLocaleDateString("pt-BR")}</td>
+        <td data-label="Descrição">${esc(item.description)}<div class="mono muted-2" style="font-size:10.5px">${item.provider === "mercadopago_csv" ? "extrato MP" : "manual"}</div></td>
+        <td data-label="Fornecedor">${esc(item.vendor_name || item.counterparty_name || "—")}</td>
+        <td data-label="Documento" class="mono" style="font-size:11px">${esc(item.document_formatted || "—")}</td>
+        <td data-label="Tipo">${personBadge(item.person_type)}</td>
+        <td data-label="Categoria">${item.category_name ? `<span class="badge b-soft">${esc(item.category_name)}</span>` : `<span class="badge b-warn">Sem categoria</span>`}</td>
+        <td data-label="Valor" class="num strong">${money(item.amount_cents)}</td>
+        <td data-label=""><button class="btn sm ghost" data-action="ex-classify" data-id="${esc(item.id)}">Classificar</button></td>
+      </tr>`).join("")
+    : `<tr><td colspan="8"><div class="empty">Nenhum gasto no período. Importe o extrato do Mercado Pago ou lance um gasto manual.</div></td></tr>`;
+
+  return `${head}
+
+  <div class="toolbar">
+    ${[7, 30, 90].map((days) => `<button class="chip ${state.exDays === days ? "active" : ""}" data-action="ex-period" data-days="${days}">${days} dias</button>`).join("")}
+    <span class="toolbar-sep"></span>
+    ${[["all", "Todos"], ["pj", "PJ"], ["pf", "PF"], ["unknown", "Sem tipo"]].map(([value, label]) =>
+      `<button class="chip ${state.exPerson === value ? "active" : ""}" data-action="ex-person" data-person="${value}">${label}</button>`
+    ).join("")}
+    <button class="chip ${state.exCategory === "uncategorized" ? "active" : ""}" data-action="ex-category" data-id="uncategorized">Sem categoria</button>
+    <input class="input" id="ex-search" placeholder="Buscar descrição, fornecedor ou documento" value="${esc(state.exQuery)}" style="max-width:320px;margin-left:auto">
+  </div>
+
+  ${totals.uncategorized_pj ? `<div class="note warn"><span>${icon("info", 18)}</span><div><strong>${totals.uncategorized_pj} gasto(s) para CNPJ sem categoria</strong> · ${money(totals.uncategorized_pj_cents)}. Categorize para fechar o mês.</div></div>` : ""}
+
+  <div class="mp-kpis">
+    ${kpi("Total gasto", money(totals.amount_cents), `${totals.count} lançamentos`, "money")}
+    ${kpi("Pessoa jurídica", money(totals.pj_cents), `${percent(totals.pj_cents)}% do total`, "orders")}
+    ${kpi("Pessoa física", money(totals.pf_cents), `${percent(totals.pf_cents)}% do total`, "info")}
+    ${kpi("Ticket médio", money(totals.average_cents), "por saída", "orders")}
+    ${kpi("Sem categoria", count(totals.uncategorized), `${totals.uncategorized_pj} de CNPJ`, "info")}
+    ${kpi("Importados", count(totals.imported), "do extrato do MP", "refresh")}
+  </div>
+
+  <div class="exp-grid">
+    <div class="card">
+      <div class="card-head"><h3>Por categoria</h3><span class="row" style="gap:8px">
+        <button class="btn sm ghost" data-action="ex-rules">Regras</button>
+        <button class="btn sm ghost" data-action="ex-categories">Categorias</button>
+      </span></div>
+      <div class="card-body"><div class="cat-list">${categoryRows}</div></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Quem recebeu</h3><span class="hint">${ex.period_days} dias</span></div>
+      <div class="card-body">
+        <div class="person-split">
+          <div class="person-row"><span class="p-dot pj"></span><span>Pessoa jurídica</span><strong>${money(totals.pj_cents)}</strong></div>
+          <div class="person-row"><span class="p-dot pf"></span><span>Pessoa física</span><strong>${money(totals.pf_cents)}</strong></div>
+          <div class="person-row"><span class="p-dot unknown"></span><span>Não identificado</span><strong>${money(totals.unknown_cents)}</strong></div>
+        </div>
+        <div class="section-label" style="margin-top:18px">Fornecedores</div>
+        <div class="vendor-list">${vendorRows}</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h3>Saídas do período</h3><span class="hint">${ex.expenses.length} lançamento(s)</span></div>
+    <div class="table-scroll">
+      <table class="table" id="ex-table">
+        <thead><tr><th>Data</th><th>Descrição</th><th>Fornecedor</th><th>Documento</th><th>Tipo</th><th>Categoria</th><th>Valor</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h3>Últimos 14 dias</h3><span class="hint">saídas por dia</span></div>
+    <div class="card-body"><div class="chart">${ex.series.map((point) => `
+      <div class="bar" title="${point.label}: ${money(point.amount_cents)}">
+        <i style="height:${Math.max(2, Math.round((100 * point.amount_cents) / maxSeries))}%"></i>
+        <span>${point.label}</span>
+      </div>`).join("")}</div></div>
+  </div>
+
+  <p class="muted-2" style="font-size:11.5px;margin-top:14px">Saídas importadas do relatório <strong>Dinheiro em conta</strong> do Mercado Pago. Lançamentos manuais ficam neste console. Gastos para CNPJ exigem categoria.</p>`;
+}
+
+function exNewModal() {
+  const body = `
+    <div class="form-grid">
+      <label class="field"><span>Descrição</span><input class="input" id="ex-desc" placeholder="Ex.: Cerveja Brahma 30x" autocomplete="off"></label>
+      <label class="field"><span>Valor (R$)</span><input class="input" id="ex-amount" inputmode="decimal" placeholder="0,00" autocomplete="off"></label>
+      <label class="field"><span>Data</span><input class="input" id="ex-date" type="date" value="${todayISO()}"></label>
+      <label class="field"><span>Categoria</span><select class="input" id="ex-category">${categoryOptions()}</select></label>
+      <label class="field"><span>Fornecedor</span><input class="input" id="ex-vendor" list="ex-vendor-list" placeholder="Nome ou razão social" autocomplete="off">${vendorDatalist()}</label>
+      <label class="field"><span>CPF/CNPJ</span><input class="input" id="ex-doc" placeholder="Somente números ou formatado" autocomplete="off"></label>
+      <label class="field"><span>Tipo</span><select class="input" id="ex-person">
+        <option value="">Automático pelo documento</option>
+        <option value="pj">Pessoa jurídica</option>
+        <option value="pf">Pessoa física</option>
+      </select></label>
+      <label class="field"><span>Observações</span><input class="input" id="ex-notes" placeholder="Opcional" autocomplete="off"></label>
+    </div>
+    <label class="check-row"><input type="checkbox" id="ex-rule"> Criar regra automática com esta descrição</label>
+    <p class="hint">Todo gasto para CNPJ precisa de categoria. O tipo é detectado pelo documento: 14 dígitos = CNPJ, 11 = CPF.</p>`;
+
+  openModal({
+    title: "Lançar gasto",
+    body,
+    confirmLabel: "Salvar gasto",
+    onConfirm: async () => {
+      const amount = parseMoneyInput($("#ex-amount").value);
+      if (!amount) throw new Error("Informe um valor válido");
+      const result = await api("/api/expenses/manual", {
+        description: $("#ex-desc").value.trim(),
+        amount_cents: amount,
+        date: $("#ex-date").value,
+        category_id: $("#ex-category").value || null,
+        vendor_name: $("#ex-vendor").value.trim() || null,
+        vendor_document: $("#ex-doc").value.trim() || null,
+        person_type: $("#ex-person").value || null,
+        notes: $("#ex-notes").value.trim() || null,
+        create_rule: $("#ex-rule").checked,
+        ...expenseFilterPayload(),
+      });
+      applyExpenseStats(result);
+      render();
+      toast("Gasto lançado", "ok");
+    },
+  });
+
+  setTimeout(() => {
+    $("#ex-vendor")?.addEventListener("change", () => {
+      const value = $("#ex-vendor").value;
+      const option = [...document.querySelectorAll("#ex-vendor-list option")].find((item) => item.value === value);
+      if (!option) return;
+      if (option.dataset.doc) $("#ex-doc").value = option.dataset.doc;
+      if (option.dataset.category) $("#ex-category").value = option.dataset.category;
+      if (option.dataset.person && option.dataset.person !== "unknown") $("#ex-person").value = option.dataset.person;
+    });
+  }, 0);
+}
+
+function exClassifyModal(expense) {
+  const body = `
+    <div class="classify-head">
+      <div><strong>${esc(expense.description)}</strong><span>${new Date(expense.date).toLocaleDateString("pt-BR")} · ${money(expense.amount_cents)}</span></div>
+      ${personBadge(expense.person_type)}
+    </div>
+    <div class="form-grid">
+      <label class="field"><span>Categoria</span><select class="input" id="ex-category">${categoryOptions(expense.category_id)}</select></label>
+      <label class="field"><span>Tipo</span><select class="input" id="ex-person">
+        <option value="">Automático</option>
+        <option value="pj" ${expense.person_type === "pj" ? "selected" : ""}>Pessoa jurídica</option>
+        <option value="pf" ${expense.person_type === "pf" ? "selected" : ""}>Pessoa física</option>
+      </select></label>
+      <label class="field"><span>Fornecedor</span><input class="input" id="ex-vendor" list="ex-vendor-list" value="${esc(expense.vendor_name || expense.counterparty_name || "")}" autocomplete="off">${vendorDatalist()}</label>
+      <label class="field"><span>CPF/CNPJ</span><input class="input" id="ex-doc" value="${esc(expense.document_formatted || "")}" autocomplete="off"></label>
+    </div>
+    <label class="check-row"><input type="checkbox" id="ex-rule"> Criar regra automática para gastos parecidos</label>
+    <p class="hint">Gasto para CNPJ precisa de categoria. A regra usa a descrição deste lançamento.</p>`;
+
+  openModal({
+    title: "Classificar gasto",
+    body,
+    confirmLabel: "Salvar classificação",
+    onConfirm: async () => {
+      const result = await api(`/api/expenses/${expense.id}/classify`, {
+        category_id: $("#ex-category").value || null,
+        vendor_name: $("#ex-vendor").value.trim() || null,
+        vendor_document: $("#ex-doc").value.trim() || null,
+        person_type: $("#ex-person").value || null,
+        create_rule: $("#ex-rule").checked,
+        ...expenseFilterPayload(),
+      });
+      applyExpenseStats(result);
+      render();
+      toast("Gasto classificado", "ok");
+    },
+  });
+
+  setTimeout(() => {
+    $("#ex-vendor")?.addEventListener("change", () => {
+      const value = $("#ex-vendor").value;
+      const option = [...document.querySelectorAll("#ex-vendor-list option")].find((item) => item.value === value);
+      if (!option) return;
+      if (option.dataset.doc) $("#ex-doc").value = option.dataset.doc;
+      if (option.dataset.category && !$("#ex-category").value) $("#ex-category").value = option.dataset.category;
+      if (option.dataset.person && option.dataset.person !== "unknown") $("#ex-person").value = option.dataset.person;
+    });
+  }, 0);
+}
+
+async function fileToBase64(file) {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+async function importExpenseFile(file) {
+  if (!file) return;
+  if (file.size > 4 * 1024 * 1024) throw new Error("Arquivo maior que 4 MB");
+  const content = await fileToBase64(file);
+  const result = await api("/api/expenses/import", { content_base64: content, ...expenseFilterPayload() });
+  applyExpenseStats(result);
+  render();
+  closeModal();
+  const summary = result.result;
+  toast(
+    `${summary.created} gasto(s) importado(s)` +
+      (summary.updated ? `, ${summary.updated} atualizado(s)` : "") +
+      (summary.skipped ? `, ${summary.skipped} linha(s) ignorada(s)` : ""),
+    "ok"
+  );
+}
+
+function exImportModal() {
+  openModal({
+    title: "Importar extrato",
+    body: `
+      <ol class="steps-list">
+        <li>No Mercado Pago, abra <strong>Relatórios e faturamento</strong> e gere o relatório <strong>Dinheiro em conta</strong>.</li>
+        <li>Baixe o arquivo CSV do período.</li>
+        <li>Selecione o arquivo aqui. Saídas são importadas; vendas e entradas são ignoradas.</li>
+      </ol>
+      <p class="hint">O arquivo fica no seu computador. O anota.aqui só lê as colunas de saída do relatório.</p>
+      <div class="row" style="margin-top:14px">
+        <a class="btn sm ghost" href="https://www.mercadopago.com.br/balance/reports/settlement_v2" target="_blank" rel="noreferrer">Abrir relatórios</a>
+        <button class="btn sm primary" data-action="ex-pick-file">Selecionar CSV</button>
+      </div>
+      <input type="file" id="ex-file" accept=".csv,text/csv" hidden>`,
+    confirmLabel: "Fechar",
+    cancelLabel: null,
+    onConfirm: async () => {},
+  });
+
+  setTimeout(() => {
+    $("#ex-file")?.addEventListener("change", async (event) => {
+      try {
+        await importExpenseFile(event.target.files?.[0]);
+      } catch (error) {
+        toast(error.message || "Falha ao importar", "bad");
+      }
+    });
+  }, 0);
+}
+
+function exCategoriesModal() {
+  const categories = state.exData?.categories || [];
+  openModal({
+    title: "Categorias de gasto",
+    body: `
+      <div class="manage-list">
+        ${categories.map((category) => `
+          <div class="manage-row">
+            <span>${esc(category.name)}</span>
+            <button class="icon-btn" data-action="ex-del-category" data-id="${esc(category.id)}" aria-label="Remover categoria" title="Remover">${icon("close", 13)}</button>
+          </div>`).join("")}
+      </div>
+      <div class="row" style="margin-top:14px">
+        <input class="input" id="ex-new-category" placeholder="Nova categoria" autocomplete="off">
+        <button class="btn sm" data-action="ex-add-category">Adicionar</button>
+      </div>`,
+    confirmLabel: "Fechar",
+    cancelLabel: null,
+    onConfirm: async () => {},
+  });
+}
+
+function exRulesModal() {
+  const rules = state.exData?.rules || [];
+  openModal({
+    title: "Regras automáticas",
+    body: `
+      <p class="hint">Quando a descrição contém a palavra, o gasto entra na categoria.</p>
+      <div class="manage-list">
+        ${rules.map((rule) => `
+          <div class="manage-row">
+            <span><code>${esc(rule.pattern)}</code> → ${esc(rule.category_name)}</span>
+            <button class="icon-btn" data-action="ex-del-rule" data-id="${esc(rule.id)}" aria-label="Remover regra" title="Remover">${icon("close", 13)}</button>
+          </div>`).join("")}
+      </div>
+      <div class="row" style="margin-top:14px">
+        <input class="input" id="ex-rule-pattern" placeholder="Palavra-chave" autocomplete="off">
+        <select class="input" id="ex-rule-category" style="max-width:200px">${categoryOptions("", false)}</select>
+        <button class="btn sm" data-action="ex-add-rule">Adicionar</button>
+      </div>`,
+    confirmLabel: "Fechar",
+    cancelLabel: null,
+    onConfirm: async () => {},
+  });
 }
 
 function settings(data) {
@@ -1295,6 +1748,120 @@ document.addEventListener("click", async (event) => {
       render();
       break;
 
+    case "mp-tab":
+      state.mpTab = target.dataset.tab === "out" ? "out" : "in";
+      render();
+      if (state.mpTab === "out") loadExpenses(state.exDays, { quiet: true });
+      break;
+
+    case "ex-period":
+      state.exDays = Number(target.dataset.days) || 30;
+      render();
+      loadExpenses(state.exDays);
+      break;
+
+    case "ex-person":
+      state.exPerson = target.dataset.person || "all";
+      render();
+      loadExpenses(state.exDays);
+      break;
+
+    case "ex-category": {
+      const raw = target.dataset.id;
+      const selected = raw === "none" ? "uncategorized" : raw;
+      state.exCategory = state.exCategory === selected ? "all" : selected;
+      render();
+      loadExpenses(state.exDays);
+      break;
+    }
+
+    case "ex-new":
+      exNewModal();
+      break;
+
+    case "ex-import":
+      exImportModal();
+      break;
+
+    case "ex-pick-file":
+      $("#ex-file")?.click();
+      break;
+
+    case "ex-classify": {
+      const expense = (state.exData?.expenses || []).find((item) => item.id === id);
+      if (expense) exClassifyModal(expense);
+      break;
+    }
+
+    case "ex-categories":
+      exCategoriesModal();
+      break;
+
+    case "ex-rules":
+      exRulesModal();
+      break;
+
+    case "ex-add-category": {
+      const name = ($("#ex-new-category")?.value || "").trim();
+      if (!name) {
+        toast("Informe o nome da categoria", "bad");
+        break;
+      }
+      try {
+        const result = await api("/api/expense-categories", { name, ...expenseFilterPayload() });
+        applyExpenseStats(result);
+        render();
+        exCategoriesModal();
+        toast("Categoria criada", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao criar categoria", "bad");
+      }
+      break;
+    }
+
+    case "ex-del-category":
+      try {
+        const result = await api("/api/expense-categories/delete", { id, ...expenseFilterPayload() });
+        applyExpenseStats(result);
+        render();
+        exCategoriesModal();
+        toast("Categoria removida", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao remover categoria", "bad");
+      }
+      break;
+
+    case "ex-add-rule": {
+      const pattern = ($("#ex-rule-pattern")?.value || "").trim();
+      const categoryId = $("#ex-rule-category")?.value || "";
+      if (!pattern || !categoryId) {
+        toast("Informe a palavra-chave e a categoria", "bad");
+        break;
+      }
+      try {
+        const result = await api("/api/expense-rules", { pattern, category_id: categoryId, ...expenseFilterPayload() });
+        applyExpenseStats(result);
+        render();
+        exRulesModal();
+        toast("Regra criada", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao criar regra", "bad");
+      }
+      break;
+    }
+
+    case "ex-del-rule":
+      try {
+        const result = await api("/api/expense-rules/delete", { id, ...expenseFilterPayload() });
+        applyExpenseStats(result);
+        render();
+        exRulesModal();
+        toast("Regra removida", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao remover regra", "bad");
+      }
+      break;
+
     case "notifications":
       state.notifOpen = !state.notifOpen;
       $("#notif-panel").hidden = !state.notifOpen;
@@ -1492,6 +2059,13 @@ document.addEventListener("change", async (event) => {
 
 document.addEventListener("input", (event) => {
   if (event.target && event.target.id === "mp-search") applyMpFilter();
+  if (event.target && event.target.id === "ex-search") {
+    state.exQuery = event.target.value.trim();
+    clearTimeout(state.exSearchTimer);
+    state.exSearchTimer = setTimeout(() => {
+      loadExpenses(state.exDays, { quiet: true });
+    }, 350);
+  }
 });
 
 window.addEventListener("hashchange", () => {

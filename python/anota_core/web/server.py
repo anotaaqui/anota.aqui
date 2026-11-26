@@ -21,6 +21,9 @@ from ..alerts import clear as clear_alerts
 from ..alerts import list_recent as list_alerts
 from ..alerts import mark_all_read, mark_read, remove as remove_alert, unread_count
 from ..db import migrate, open_db, transaction
+from ..expenses import csv_import as expense_import
+from ..expenses import repo as expenses
+from ..expenses.classify import ExpenseError
 from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
 from ..money import cents_to_brl
@@ -291,6 +294,14 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         )
     ]
 
+    expense_window = conn.execute(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS total FROM expenses WHERE date >= ?",
+        (_now() - 30 * 86_400_000,),
+    ).fetchone()
+    expense_pending_pj = conn.execute(
+        "SELECT COUNT(*) AS n FROM expenses WHERE category_id IS NULL AND person_type = 'pj'"
+    ).fetchone()["n"]
+
     return {
         "product": PRODUCT_NAME,
         "version": PRODUCT_VERSION,
@@ -317,6 +328,11 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
             "charges": charges,
         },
         "mp": mp_panel.stats(conn, days=30),
+        "expenses": {
+            "month_count": expense_window["n"],
+            "month_cents": expense_window["total"],
+            "uncategorized_pj": expense_pending_pj,
+        },
         "notifications": {"unread": unread_count(conn)},
         "activity": _activity(orders, messages),
         "generated_at": _now(),
@@ -635,6 +651,87 @@ def _set_pix_modal(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, 
     return {"ok": True, "pix_modal": policy.pix_modal}
 
 
+def _expense_date(value: Any) -> int:
+    if isinstance(value, (int, float)) and value > 10**11:
+        return int(value)
+    text = str(value or "").strip()
+    if text.isdigit() and len(text) >= 13:
+        return int(text)
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return int(datetime.strptime(text, fmt).timestamp() * 1000)
+        except ValueError:
+            continue
+    return _now()
+
+
+def _expense_environment(conn: sqlite3.Connection) -> str:
+    return "test" if get_policy(conn).mp_sandbox else "production"
+
+
+def _expense_filters(body: dict[str, Any]) -> dict[str, Any]:
+    def clean(value: Any) -> str | None:
+        text = str(value or "").strip()
+        return None if text in ("", "all") else text
+
+    try:
+        days = int(body.get("days") or 30)
+    except (TypeError, ValueError):
+        days = 30
+    return {
+        "days": days,
+        "person": clean(body.get("person")),
+        "category": clean(body.get("category")),
+        "query": clean(body.get("query")),
+    }
+
+
+def _create_expense(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
+    expenses.create_manual(
+        conn,
+        description=str(body.get("description") or ""),
+        amount_cents=int(body.get("amount_cents") or 0),
+        date_ms=_expense_date(body.get("date")),
+        category_id=body.get("category_id") or None,
+        vendor_id=body.get("vendor_id") or None,
+        vendor_name=body.get("vendor_name") or None,
+        vendor_document=body.get("vendor_document") or None,
+        person_type=body.get("person_type") or None,
+        notes=body.get("notes") or None,
+        environment=_expense_environment(conn),
+        create_rule=bool(body.get("create_rule")),
+    )
+    return {"ok": True, **expenses.stats(conn, **_expense_filters(body))}
+
+
+def _classify_expense(conn: sqlite3.Connection, expense_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    expenses.classify(
+        conn,
+        expense_id,
+        category_id=body.get("category_id") or None,
+        vendor_id=body.get("vendor_id") or None,
+        vendor_name=body.get("vendor_name") or None,
+        vendor_document=body.get("vendor_document") or None,
+        person_type=body.get("person_type") or None,
+        notes=body.get("notes") or None,
+        create_rule=bool(body.get("create_rule")),
+    )
+    return {"ok": True, **expenses.stats(conn, **_expense_filters(body))}
+
+
+def _import_expenses(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
+    result = expense_import.import_report(
+        conn,
+        str(body.get("content_base64") or ""),
+        environment=_expense_environment(conn),
+    )
+    return {
+        "ok": True,
+        "result": result,
+        **expenses.stats(conn, **_expense_filters(body)),
+    }
+
+
 def simulate_pix(conn: sqlite3.Connection) -> dict[str, Any]:
     now = _now()
     amount = 2590
@@ -835,6 +932,29 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
+        if parsed.path == "/api/expenses":
+            params = urllib.parse.parse_qs(parsed.query)
+            try:
+                days = int(params.get("days", ["30"])[0])
+            except ValueError:
+                days = 30
+            conn = _conn()
+            try:
+                self._json(
+                    200,
+                    expenses.stats(
+                        conn,
+                        days=days,
+                        person=params.get("person", [None])[0],
+                        category=params.get("category", [None])[0],
+                        query=params.get("query", [None])[0],
+                    ),
+                )
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": f"{type(error).__name__}: {error}"})
+            finally:
+                conn.close()
+            return
         if parsed.path == "/api/mp":
             params = urllib.parse.parse_qs(parsed.query)
             try:
@@ -902,6 +1022,33 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/mp/simulate":
                 self._json(200, simulate_pix(conn))
                 return
+            if path == "/api/expenses/manual":
+                self._json(200, _create_expense(conn, body))
+                return
+            if path == "/api/expenses/import":
+                self._json(200, _import_expenses(conn, body))
+                return
+            if path == "/api/expense-categories":
+                expenses.create_category(conn, str(body.get("name") or ""))
+                self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
+                return
+            if path == "/api/expense-categories/delete":
+                expenses.delete_category(conn, str(body.get("id") or ""))
+                self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
+                return
+            if path == "/api/expense-rules":
+                expenses.save_rule(
+                    conn,
+                    pattern=str(body.get("pattern") or ""),
+                    category_id=str(body.get("category_id") or ""),
+                    vendor_id=body.get("vendor_id") or None,
+                )
+                self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
+                return
+            if path == "/api/expense-rules/delete":
+                expenses.delete_rule(conn, str(body.get("id") or ""))
+                self._json(200, {"ok": True, **expenses.stats(conn, **_expense_filters(body))})
+                return
             if path == "/api/notifications/read":
                 if body.get("all"):
                     mark_all_read(conn)
@@ -937,6 +1084,11 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, _charge(conn, order_id))
                 return
 
+            match = re.fullmatch(r"/api/expenses/([^/]+)/classify", path)
+            if match:
+                self._json(200, _classify_expense(conn, match.group(1), body))
+                return
+
             match = re.fullmatch(r"/api/charges/([^/]+)/refresh", path)
             if match:
                 self._json(200, _refresh_charge(conn, match.group(1)))
@@ -956,7 +1108,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         except DemoError as error:
             self._json(409, {"error": str(error)})
-        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError) as error:
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError) as error:
             self._json(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001
             self._json(500, {"error": f"{type(error).__name__}: {error}"})

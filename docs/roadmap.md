@@ -22,7 +22,11 @@
 - [x] Dados do pagador (nome, documento, telefone, banco, ID) no histórico e no modal
 - [x] Modal de recebimento de Pix com toggle em Ajustes
 - [x] Avisos automáticos ao cliente e página de acompanhamento
-- [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos)
+- [x] Painel de gastos com categorias, fornecedores e regras automáticas
+- [x] Importação do extrato Dinheiro em conta (CSV) e lançamento manual
+- [x] Separação pessoa jurídica/física e categoria obrigatória para CNPJ
+- [ ] Geração automática do relatório de gastos via API
+- [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos, Gastos)
 - [x] Temas de interface (paleta, textura e tipografia)
 - [ ] Cobrança Pix estática para o modo manual
 - [ ] UI de configuração e cobrança na extensão
