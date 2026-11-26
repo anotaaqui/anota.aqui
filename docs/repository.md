@@ -1,43 +1,43 @@
-﻿# RepositÃ³rio
+# Repositório
 
 - **URL:** https://github.com/anotaaqui/anota.aqui
 - **Visibilidade:** privado por enquanto
 - **Branch principal:** `main`
-- **LicenÃ§a:** MIT (`LICENSE`)
+- **Licença:** MIT (`LICENSE`)
 
 ## Mapa
 
-| Caminho | ConteÃºdo |
+| Caminho | Conteúdo |
 |---|---|
-| `python/anota_core/` | Companion: domÃ­nio, SQLite, MCP, pagamentos, webapp |
-| `core/` | ImplementaÃ§Ã£o TypeScript legada, congelada em `v0.1.0-dev.4` |
-| `core/schema/` | MigraÃ§Ãµes SQLite numeradas |
+| `python/anota_core/` | Companion: domínio, SQLite, MCP, pagamentos, webapp |
+| `core/` | Implementação TypeScript legada, congelada em `v0.1.0-dev.4` |
+| `core/schema/` | Migrações SQLite numeradas |
 | `contracts/mcp/` | Contratos das tools MCP com `exposedToAgent` |
-| `docs/` | Arquitetura, specs, ADRs, instalaÃ§Ã£o, release |
+| `docs/` | Arquitetura, specs, ADRs, instalação, release |
 | `skills/` | Skills persistidas do OpenCode |
-| `spikes/` | ImpressÃ£o ESC/POS |
+| `spikes/` | Impressão ESC/POS |
 | `tools/` | Validadores de schema, contratos e invariantes |
 
 ## Fluxo de branches
 
-- `main` Ã© sempre executÃ¡vel.
-- MudanÃ§as entram por branch curta + PR, mesmo em repositÃ³rio privado.
-- Recomendado proteger `main`: PR obrigatÃ³rio, CI verde, sem force push, histÃ³rico linear.
+- `main` é sempre executável.
+- Mudanças entram por branch curta + PR, mesmo em repositório privado.
+- Recomendado proteger `main`: PR obrigatório, CI verde, sem force push, histórico linear.
 
 ## CI
 
 `.github/workflows/ci.yml` roda em push e PR:
 
-- `core`: `bun install`, `check:migrations`, `check:contracts`, `bun test`, CLI em SQLite temporÃ¡rio.
+- `core`: `bun install`, `check:migrations`, `check:contracts`, `bun test`, CLI em SQLite temporário.
 - `gates`: `tools/validate.py` e `tools/check-invariants.py`.
 - `spikes`: `escpos.py --selftest`.
 
 ## Releases
 
-- SemVer com prÃ©-release: `v0.2.0-dev.N`.
-- Tag anotada por marco executÃ¡vel.
+- SemVer com pré-release: `v0.2.0-dev.N`.
+- Tag anotada por marco executável.
 - `VERSION` e `python/anota_core/version.py` andam juntos.
-- BinÃ¡rios e `SHA256SUMS` sÃ£o anexados em Releases (`docs/release.md`).
+- Binários e `SHA256SUMS` são anexados em Releases (`docs/release.md`).
 
 ## Segredos
 
@@ -47,9 +47,9 @@ Nunca versionar:
 - credenciais do GitHub, DeepSeek ou qualquer provedor
 - `data/`, `*.sqlite`, `auth.json`, `dist/`
 
-O MCP do Mercado Pago Ã© autenticado por OAuth no OpenCode; as credenciais ficam fora do repositÃ³rio. O painel do anota.aqui usa o token do campo Pagamentos, cifrado localmente.
+O MCP do Mercado Pago é autenticado por OAuth no OpenCode; as credenciais ficam fora do repositório. O painel do anota.aqui usa o token do campo Pagamentos, cifrado localmente.
 
-Se um token aparecer em commit, issue, print ou chat: rotacione no provedor, remova o valor e, se necessÃ¡rio, reescreva o histÃ³rico antes de tornar o repositÃ³rio pÃºblico.
+Se um token aparecer em commit, issue, print ou chat: rotacione no provedor, remova o valor e, se necessário, reescreva o histórico antes de tornar o repositório público.
 
 ## Clonar
 
@@ -58,4 +58,4 @@ git clone https://github.com/anotaaqui/anota.aqui.git
 cd anota.aqui
 ```
 
-O repositÃ³rio Ã© privado; o clone exige autenticaÃ§Ã£o do GitHub.
+O repositório é privado; o clone exige autenticação do GitHub.

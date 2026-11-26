@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.67] - 2026-11-26
+
+### Corrigido
+- Codificação UTF-8 preservada nos arquivos atualizados para `anotaaqui`, sem acentos corrompidos.
+- Landing page, READMEs, CODEOWNERS e rodapé do console com os links novos.
+
+### Verificação
+- 217 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.66] - 2026-11-26
 
 ### Alterado
