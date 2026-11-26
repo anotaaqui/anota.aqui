@@ -16,12 +16,12 @@
 
 ## F1 — Core
 
-- [ ] Migrações aplicadas + camada de repositório
-- [ ] FSM do pedido com guardas e eventos
-- [ ] Motor de preço (centavos, adicionais, taxas por zona)
+- [x] Migrações aplicadas + repositório de pedidos e caixa de saída
+- [x] FSM do pedido com guardas e eventos
+- [x] Preço em centavos + totais no core
 - [ ] Servidor MCP (`outbox`, `orders`, `menu`, `print`)
 - [ ] Importação assistida de cardápio
-- [ ] Testes de domínio
+- [x] Testes de domínio (30 verdes)
 
 ## F2 — Console + KDS
 
@@ -45,5 +45,9 @@
 ## F5 — Hardening
 
 - [ ] Testes de contrato do invariante no CI
-- [ ] Empacotamento e assinatura (AMO)
+- [x] CI de testes, schema, contratos e invariantes (`.github/workflows/ci.yml`)
+- [x] Binário único do companion com SHA256 (`bun run build:exe`)
+- [ ] Assinatura Authenticode do binário
+- [ ] Empacotamento e assinatura da extensão (AMO)
 - [ ] Justificativa de `nativeMessaging` para revisão
+- [ ] Repositório público (bloqueado pela checagem de marca)

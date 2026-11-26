@@ -62,4 +62,4 @@ python tools/check-invariants.py
 
 ## Estado
 
-F0 em andamento. Nada de produção ainda.
+F0 concluído no que não depende de hardware ou sessão logada. F1 em andamento: banco, FSM, pedido e caixa de saída com 30 testes verdes.

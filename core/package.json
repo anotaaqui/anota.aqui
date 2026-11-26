@@ -1,0 +1,17 @@
+{
+  "name": "@anota/core",
+  "version": "0.1.0-dev.2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "migrate": "bun run src/cli/migrate.ts",
+    "anota": "bun run src/cli/anota.ts",
+    "embed:migrations": "bun run scripts/embed-migrations.ts",
+    "check:migrations": "bun run scripts/check-migrations.ts",
+    "build:exe": "bun run scripts/build-exe.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5"
+  }
+}

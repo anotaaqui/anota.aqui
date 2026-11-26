@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run check:migrations
+      - run: bun test
+      - run: bun run src/cli/anota.ts migrate ci.sqlite
+      - run: bun run src/cli/anota.ts themes ci.sqlite
+
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: schema e contratos
+        run: python tools/validate.py
+      - name: invariantes de segurança
+        run: python tools/check-invariants.py
+
+  spikes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: impressão ESC/POS
+        run: python spikes/print/escpos.py --selftest

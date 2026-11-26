@@ -1,0 +1,25 @@
+# Segurança
+
+## Reportar
+
+Abra um relato privado (security advisory) no repositório ou envie e-mail para o mantenedor. Não abra issue pública com detalhe explorável.
+
+Inclua: versão, sistema, passos de reprodução, impacto e, se houver, prova de conceito mínima.
+
+## Invariantes que nunca serão flexibilizados
+
+1. **Não existe envio de mensagem no WhatsApp.** Só `compose` (copiar + inserir). Verificar com `python tools/check-invariants.py`.
+2. **Agente não move dinheiro**: `paid_confirmed`, `canceled` e `refunded` exigem ator humano.
+3. **Preço calculado no core**, nunca pelo modelo.
+4. **Sem screenshot** e sem `eval` exposto por padrão.
+5. **Permissões mínimas** na extensão: apenas `https://web.whatsapp.com/*` no MVP.
+
+## Fora de escopo conhecido
+
+- Automação de envio no WhatsApp (por decisão de produto e por ToS).
+- Suporte a impressora fiscal.
+- Multi-tenant no MVP.
+
+## Dependências
+
+O companion usa apenas APIs do Bun e da biblioteca padrão no MVP. A extensão não carrega código remoto.
