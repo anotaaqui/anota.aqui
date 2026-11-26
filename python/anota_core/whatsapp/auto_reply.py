@@ -818,7 +818,7 @@ def update_loop(db_path: str | None = None) -> None:
 
 SUPERVISOR_STALE_QUEUE_MS = 90_000
 SUPERVISOR_SKIPPED_MS = 15 * 60_000
-SUPERVISOR_ERROR_MS = 60_000
+SUPERVISOR_ERROR_MS = 20_000
 SUPERVISOR_WINDOW_MS = 24 * 60 * 60_000
 _SUPERVISOR_IN_FLIGHT: set[str] = set()
 _SUPERVISOR_LOCK = threading.Lock()
@@ -896,6 +896,8 @@ def _supervise_worker(db_path: str, item: dict[str, Any]) -> None:
     try:
         conn = open_db(db_path)
         if not auto_settings.enabled(conn):
+            return
+        if not composer.is_ready():
             return
         print(
             f"[auto] supervisor retomando conversa ({item['log_status']})",

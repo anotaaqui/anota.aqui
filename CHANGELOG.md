@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.51] - 2026-11-26
+
+### Corrigido
+- Supervisor verifica se o BiDi está pronto antes de gerar a resposta, sem gastar LLM à toa.
+- Erros de envio são retomados em 20 segundos, e não em 1 minuto.
+- Mensagem que chegou durante o reinício é respondida assim que a aba do WhatsApp conecta.
+
+### Verificação
+- 195 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.50] - 2026-11-26
 
 ### Adicionado
