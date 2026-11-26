@@ -546,6 +546,69 @@ def test_resposta_sem_desconto_nao_fala_de_desconto(monkeypatch) -> None:
     conn.close()
 
 
+def test_status_message_usa_contexto_e_varia(monkeypatch) -> None:
+    captured = {}
+    content = json.dumps(
+        {
+            "body": (
+                "Sua comida já está no fogo, Thalita. "
+                "Deve chegar em cerca de 30 minutos."
+            )
+        },
+        ensure_ascii=False,
+    )
+
+    def fake_post(base_url, api_key, payload, timeout=45):
+        captured.update(json.loads(payload["messages"][1]["content"]))
+        return {"choices": [{"message": {"content": content}}]}
+
+    monkeypatch.setattr(deepseek, "_post", fake_post)
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    body = deepseek.suggest_status_message(
+        settings,
+        "sk-test",
+        customer_name="Thalita",
+        status="em preparo",
+        items=["Extra de arroz"],
+        remaining_minutes=30,
+        total="R$ 22,00",
+        payment_method="cash",
+        fulfillment="delivery",
+    )
+    assert captured["status"] == "em preparo"
+    assert captured["tempo_restante_minutos"] == 30
+    assert "30 minutos" in body
+    assert "chega rapidinho" not in body.lower()
+    conn.close()
+
+
+def test_status_message_rejeita_frase_repetida(monkeypatch) -> None:
+    content = json.dumps(
+        {"body": "Seu pedido está pronto. Chega rapidinho."},
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    try:
+        deepseek.suggest_status_message(
+            settings,
+            "sk-test",
+            customer_name="Thalita",
+            status="pronto",
+        )
+    except deepseek.AIError:
+        pass
+    else:
+        raise AssertionError("deveria rejeitar a expressão repetida")
+    conn.close()
+
+
 def test_sugestao_bloqueia_fornecedor(monkeypatch) -> None:
     content = json.dumps(
         {
@@ -627,7 +690,7 @@ def test_sugestao_entrega_nao_pede_comprovante(monkeypatch) -> None:
     body = result["body"].lower()
     assert "comprovante" not in body
     assert "entregador" in body
-    assert "preparo" in body or "chega" in body
+    assert "cozinha" in body
     assert "21973653325" not in body
     conn.close()
 

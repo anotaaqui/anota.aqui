@@ -263,7 +263,8 @@ Regras gerais:
 - no máximo 8 linhas curtas, sem parede de texto;
 - não cite número do pedido na mensagem ao cliente;
 - use o total de "pedido_atual"; não recalcule nem invente valores;
-- não estime tempo; se precisar falar de prazo, use "chega rapidinho";
+- não invente prazo; quando houver tempo estimado no pedido, use-o de forma
+  natural e variada, sem repetir sempre a mesma expressão;
 - não confirme pagamento; no máximo peça o comprovante;
 - não use emojis, markdown fora do WhatsApp, aspas, assinatura ou "como IA".
 - Se faltar informação, faça uma pergunta objetiva.
@@ -351,6 +352,75 @@ def suggest_correction(
     if delivery_fee and "taxa" not in body.lower():
         raise AIError("a correção não citou a taxa de entrega")
     return body[:800]
+
+
+STATUS_PROMPT = """Você é o atendente do restaurante no WhatsApp.
+Escreva uma mensagem curta de atualização do pedido.
+Regras:
+- use o status, os itens e o tempo restante do JSON;
+- seja humano, natural e varie as palavras; não use uma frase pronta;
+- se houver tempo restante, fale dele de forma natural, como "deve chegar em
+  cerca de X minutos" ou "já está quase saindo";
+- NUNCA use a expressão "chega rapidinho";
+- não invente item, prazo, desconto ou valor;
+- não use emojis, aspas, assinatura ou "como IA";
+- no máximo 2 linhas curtas;
+- responda SOMENTE JSON válido:
+{"body":"texto da mensagem"}
+"""
+
+
+def suggest_status_message(
+    settings: AISettings,
+    api_key: str,
+    *,
+    customer_name: str,
+    status: str,
+    items: list[str] | None = None,
+    remaining_minutes: float | None = None,
+    total: str = "",
+    payment_method: str = "",
+    fulfillment: str = "",
+    timeout: int = 25,
+) -> str:
+    context = {
+        "cliente": customer_name or "cliente",
+        "status": status,
+        "itens": items or [],
+        "tempo_restante_minutos": remaining_minutes,
+        "total": total,
+        "forma_pagamento": payment_method,
+        "tipo": fulfillment,
+    }
+    response = _post(
+        settings.base_url,
+        api_key,
+        {
+            "model": settings.model,
+            "temperature": 0.7,
+            "max_tokens": 220,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": STATUS_PROMPT},
+                {
+                    "role": "user",
+                    "content": json.dumps(context, ensure_ascii=False),
+                },
+            ],
+        },
+        timeout=timeout,
+    )
+    raw = _content(response).strip()
+    try:
+        data = _parse_json(raw)
+        body = str(data.get("body") or "").strip()
+    except AIError:
+        body = raw.strip()
+    if not body:
+        raise AIError("o modelo não sugeriu atualização")
+    if "chega rapidinho" in body.lower():
+        raise AIError("a atualização repetiu a expressão")
+    return body[:400]
 
 
 def _payment_related(messages: list[dict[str, Any]], body: str) -> bool:
@@ -545,7 +615,7 @@ def suggest_reply(
                 and "preparo" not in body.lower()
                 and "chega" not in body.lower()
             ):
-                body = f"{body}\nSeu pedido está na fila da cozinha; chega rapidinho.".strip()
+                body = f"{body}\nSeu pedido já está com a cozinha.".strip()
             if address_pending and "endere" not in body.lower():
                 body = (
                     f"{body}\nMe passa o endereço completo para o pedido entrar na cozinha."

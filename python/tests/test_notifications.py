@@ -30,7 +30,7 @@ def test_pagamento_cria_aviso() -> None:
     ).fetchone()
     assert item is not None
     assert item["status"] == "queued"
-    assert "fila da cozinha" in item["body"]
+    assert "cozinha" in item["body"]
     conn.close()
 
 
@@ -48,8 +48,7 @@ def test_saiu_para_entrega_cria_aviso_amigavel() -> None:
     ).fetchone()
     assert item is not None
     assert "saiu para entrega" in item["body"]
-    assert "saiu para entrega" in item["body"]
-    assert "Chega rapidinho" in item["body"]
+    assert "Chega rapidinho" not in item["body"]
     assert "Previsão" not in item["body"]
     assert "Pedido #" not in item["body"]
 

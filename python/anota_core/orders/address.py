@@ -271,7 +271,7 @@ def notify_address_confirmed(
         theme="producao",
         customer_id=order["customer_id"],
         order_id=order_id,
-        body="Endereço anotado. Seu pedido entrou na fila da cozinha. Chega rapidinho.",
+        body="Endereço anotado. Seu pedido já está com a cozinha.",
         event_key="address_confirmed",
         actor="system",
     )

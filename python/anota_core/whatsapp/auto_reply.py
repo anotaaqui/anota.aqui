@@ -375,7 +375,7 @@ def _payment_text(conn: sqlite3.Connection, customer_id: str) -> str:
         method = "dinheiro ou cartão" if order["payment_method"] == "cash" else "cartão"
         return (
             f"Seu pedido está em {total}. O pagamento é na entrega, em {method}. "
-            f"Seu pedido está na fila da cozinha. Chega rapidinho.{address_note}"
+            f"Seu pedido já está com a cozinha.{address_note}"
         )
     key = payment.get("pix_key") or ""
     if payment.get("mode") == "mercadopago" and key:
@@ -403,7 +403,7 @@ def heuristic_reply(
     if kind == "complaint":
         return "Sinto muito por isso. Vou verificar seu pedido e já te respondo."
     if kind == "thanks":
-        return "De nada! Chega rapidinho."
+        return "De nada! Se precisar de algo, me chama."
     if kind in ("order", "question") and order is not None:
         status = STATUS_LABELS.get(order["status"], order["status"])
         if order["status"] in ("delivered", "picked_up", "canceled", "refunded"):
@@ -414,7 +414,7 @@ def heuristic_reply(
         )
         if kind == "question":
             timing = delivery_estimate(conn, order["id"])
-            forecast = f" {timing['label']}" if timing else " Chega rapidinho."
+            forecast = f" {timing['label']}" if timing else " Já está quase saindo."
             return f"Seu pedido está {status}. Total: {total}.{forecast}{address_note}"
         return (
             f"Anotei seu pedido. Total: {total}. "
@@ -764,6 +764,55 @@ STATUS_KEYS = (
 )
 _IN_FLIGHT: set[str] = set()
 _IN_FLIGHT_LOCK = threading.Lock()
+STATUS_MESSAGE_KEYS = (
+    "paid",
+    "in_production",
+    "ready",
+    "out_for_delivery",
+    "delivered",
+)
+STATUS_MESSAGE_LABELS = {
+    "paid": "pagamento confirmado",
+    "in_production": "em preparo",
+    "ready": "pronto",
+    "out_for_delivery": "saiu para entrega",
+    "delivered": "entregue",
+}
+
+
+def _status_body(
+    conn: sqlite3.Connection, item: sqlite3.Row, customer_name: str
+) -> str:
+    if not ai_settings.ready(conn):
+        return str(item["body"])
+    order = conn.execute(
+        """SELECT id, total_cents, payment_method, fulfillment
+           FROM orders WHERE id = ?""",
+        (item["order_id"],),
+    ).fetchone()
+    if order is None:
+        return str(item["body"])
+    items = [
+        row["name_snapshot"]
+        for row in conn.execute(
+            "SELECT name_snapshot FROM order_items WHERE order_id = ? ORDER BY created_at",
+            (item["order_id"],),
+        )
+    ]
+    timing = delivery_estimate(conn, item["order_id"])
+    return ai_deepseek.suggest_status_message(
+        ai_settings.get(conn),
+        ai_settings.get_key(conn),
+        customer_name=customer_name,
+        status=STATUS_MESSAGE_LABELS.get(item["event_key"], item["event_key"]),
+        items=items,
+        remaining_minutes=(
+            float(timing["remaining_minutes"]) if timing else None
+        ),
+        total=cents_to_brl(int(order["total_cents"] or 0)),
+        payment_method=str(order["payment_method"] or ""),
+        fulfillment=str(order["fulfillment"] or ""),
+    )
 
 
 def _update_worker(db_path: str, item_id: str) -> None:
@@ -790,9 +839,15 @@ def _update_worker(db_path: str, item_id: str) -> None:
             return
         if not composer.is_ready():
             return
+        body = str(item["body"])
+        if item["event_key"] in STATUS_MESSAGE_KEYS:
+            try:
+                body = _status_body(conn, item, customer["name"])
+            except Exception:  # noqa: BLE001
+                body = str(item["body"])
         try:
             composer.update_job(
-                item["body"],
+                body,
                 phone=customer["phone_e164"],
                 expected_name=customer["name"],
             )

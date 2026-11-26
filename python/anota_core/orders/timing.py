@@ -41,7 +41,7 @@ def delivery_estimate(
     elif remaining > 0:
         label = f"Previsão: cerca de {int(remaining)} min."
     else:
-        label = "Previsão: chega rapidinho."
+        label = "Previsão: a qualquer momento."
     return {
         "estimate_minutes": estimate,
         "elapsed_minutes": elapsed,

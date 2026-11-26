@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.62] - 2026-11-26
+
+### Alterado
+- Atualizações de status geradas pela LLM, com frase variada e uso natural do tempo estimado.
+- Removida a expressão fixa “chega rapidinho” das respostas, dos avisos e da previsão.
+- Fallback dos avisos de status sem a frase repetida.
+
+### Verificação
+- 212 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.61] - 2026-11-26
 
 ### Corrigido
