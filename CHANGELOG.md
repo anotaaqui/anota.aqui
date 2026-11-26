@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.17] - 2026-11-26
+
+### Alterado
+- Landing page sem qualquer sinal de tração: o mock do console ganhou o selo **“prévia”** e a legenda **“dados ilustrativos”**; o fechamento virou **“Exemplo de fechamento”**.
+- FAQ deixa de dizer “o que costumam perguntar” e passa a “o que dá para saber hoje”; a conversa do LLM é identificada como **exemplo**.
+- Rodapé inclui **“Dados de interface ilustrativos. Projeto em desenvolvimento.”**
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.16] - 2026-11-26
 
 ### Alterado
