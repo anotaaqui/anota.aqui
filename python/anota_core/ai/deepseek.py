@@ -173,10 +173,13 @@ Regras de pagamento:
   confirmação é automática; não peça comprovante.
 - No modo "manual", pode pedir o comprovante ou a confirmação do responsável.
 - Nunca confirme o pagamento antes de o sistema confirmar.
+- Se existir "pedido_atual" e você for falar de pagamento ou perguntar a forma
+  de pagamento, informe o total do pedido ANTES da pergunta. Exemplo:
+  "Total: R$ 41,90. Como você prefere pagar: Pix ou ao entregador?"
 Regras gerais:
 - no máximo 8 linhas curtas, sem parede de texto;
 - não cite número do pedido na mensagem ao cliente;
-- não calcule total; o sistema calcula e mostra no pedido;
+- use o total de "pedido_atual"; não recalcule nem invente valores;
 - não estime tempo; se precisar falar de prazo, use "chega rapidinho";
 - não confirme pagamento; no máximo peça o comprovante;
 - não use emojis, markdown fora do WhatsApp, aspas, assinatura ou "como IA".
@@ -206,6 +209,16 @@ def _strip_receipt(body: str) -> str:
     return " ".join(kept).strip()
 
 
+def _with_order_total(body: str, total: str) -> str:
+    """Garante o total antes de falar em pagamento."""
+    value = (total or "").strip()
+    if not value or not body:
+        return body
+    if re.search(r"\btotal\b", body, re.IGNORECASE) or value in body:
+        return body
+    return f"Total: {value}.\n{body}".strip()
+
+
 def suggest_reply(
     settings: AISettings,
     api_key: str,
@@ -215,6 +228,7 @@ def suggest_reply(
     menu: list[dict[str, Any]] | None = None,
     payment_mode: str = "manual",
     pix_key: str = "",
+    order: dict[str, Any] | None = None,
     timeout: int = 45,
 ) -> dict[str, Any]:
     transcript = []
@@ -231,6 +245,7 @@ def suggest_reply(
         "cardapio": menu or [],
         "modo_pagamento": payment_mode,
         "chave_pix": pix_key,
+        "pedido_atual": order or {},
         "formas_pagamento": {
             "pix": pix_key,
             "pix_automatico": payment_mode == "mercadopago",
@@ -318,6 +333,7 @@ def suggest_reply(
                 )
             if delivery and "entregador" not in body.lower():
                 body = f"{body}\nTambém pode pagar em dinheiro ou cartão ao entregador.".strip()
+        body = _with_order_total(body, str((order or {}).get("total") or ""))
         body = body[:1200]
 
     return {

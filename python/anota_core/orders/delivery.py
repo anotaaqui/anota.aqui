@@ -15,7 +15,15 @@ from ..ids import uuid7
 from .repo import get_order, transition_order
 
 DELIVERY_METHODS = ("cash", "card")
-ACTIVE_STATUSES = ("in_production", "ready", "out_for_delivery", "delivered", "picked_up")
+ACTIVE_STATUSES = (
+    "paid_confirmed",
+    "dispatched",
+    "in_production",
+    "ready",
+    "out_for_delivery",
+    "delivered",
+    "picked_up",
+)
 SETTLE_STATUSES = ("delivered", "picked_up")
 
 
@@ -43,19 +51,16 @@ def start_production(conn: sqlite3.Connection, order_id: str, *, actor_ref: str 
         now = _now()
         with transaction(conn):
             conn.execute(
-                "UPDATE orders SET status = 'in_production', updated_at = ? WHERE id = ?",
+                "UPDATE orders SET status = 'dispatched', updated_at = ? WHERE id = ?",
                 (now, order_id),
             )
             conn.execute(
                 """INSERT INTO order_events
                    (id, order_id, from_status, to_status, actor, actor_ref, run_id, ts, meta_json)
-                   VALUES (?, ?, 'awaiting_payment', 'in_production', 'human', ?, NULL, ?, ?)""",
+                   VALUES (?, ?, 'awaiting_payment', 'dispatched', 'human', ?, NULL, ?, ?)""",
                 (uuid7(now), order_id, actor_ref, now, '{"payment":"delivery"}'),
             )
         order = get_order(conn, order_id)
-    elif status == "paid_confirmed":
-        transition_order(conn, order_id, "dispatched", actor="human", actor_ref=actor_ref)
-        order = transition_order(conn, order_id, "in_production", actor="human", actor_ref=actor_ref)
     elif status not in ACTIVE_STATUSES:
         raise DeliveryPaymentError(f"pedido em {status} não entra em produção")
 

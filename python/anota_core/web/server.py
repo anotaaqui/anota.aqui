@@ -42,12 +42,13 @@ from ..expenses import repo as expenses
 from ..expenses.classify import ExpenseError
 from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
-from ..money import cents_to_brl
+from ..money import brl_to_cents, cents_to_brl
 from ..notifications import notify_transition, public_base
 from ..orders import ai as orders_ai
 from ..orders import delivery as order_delivery
 from ..orders import payment_intent as order_payment_intent
 from ..orders import refunds as order_refunds
+from ..orders.adjust import OrderAdjustError
 from ..orders.ai import OrderAIError
 from ..orders.delivery import DeliveryPaymentError
 from ..orders.refunds import RefundError
@@ -146,13 +147,19 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 (row["id"],),
             )
         ]
-        events = [
-            dict(event)
-            for event in conn.execute(
-                "SELECT from_status, to_status, actor, ts FROM order_events WHERE order_id = ? ORDER BY ts",
-                (row["id"],),
-            )
-        ]
+        events = []
+        for event in conn.execute(
+            """SELECT from_status, to_status, actor, ts, meta_json
+               FROM order_events WHERE order_id = ? ORDER BY ts""",
+            (row["id"],),
+        ):
+            entry = dict(event)
+            raw_meta = entry.pop("meta_json", None)
+            try:
+                entry["meta"] = json.loads(raw_meta) if raw_meta else None
+            except json.JSONDecodeError:
+                entry["meta"] = None
+            events.append(entry)
         charge = payments.pending_charge(conn, row["id"])
         base = public_base()
         token = row["tracking_token"]
@@ -164,21 +171,40 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
         manual_available = manual_confirmation_available(conn)
         for target in next_statuses(row["status"]):
             if target == "paid_confirmed":
-                if manual_available:
+                if manual_available and row["payment_method"] not in ("cash", "card"):
                     actions.append({"kind": "confirm", "to": target})
                 continue
             actions.append({"kind": "transition", "to": target})
-        if row["status"] == "awaiting_payment" and mode == "mercadopago":
-            actions.append({"kind": "charge", "to": None})
-        receivable = (
-            row["payment_status"] == "pending"
-            and row["payment_method"] in ("cash", "card")
-            and row["status"] in ("in_production", "ready", "out_for_delivery")
+        if row["status"] in ("draft", "quoted", "awaiting_payment"):
+            if mode == "mercadopago":
+                actions.append({"kind": "charge", "to": None})
+            if (
+                manual_available
+                and row["payment_method"] not in ("cash", "card")
+                and not any(item["kind"] == "confirm" for item in actions)
+            ):
+                actions.append({"kind": "confirm", "to": "paid_confirmed"})
+        receivable = row["payment_status"] == "pending" and (
+            row["status"] in (
+                "awaiting_payment",
+                "dispatched",
+                "in_production",
+                "ready",
+                "out_for_delivery",
+            )
+            or (
+                row["status"] in ("draft", "quoted")
+                and row["payment_method"] in ("pix_static", "cash", "card")
+            )
         )
-        faturado = (
-            row["payment_status"] == "confirmed"
-            and row["payment_method"] in ("cash", "card")
-            and row["status"] in ("delivered", "picked_up")
+        faturado = row["payment_status"] == "confirmed"
+        adjustment = next(
+            (
+                event["meta"]
+                for event in reversed(events)
+                if event.get("meta") and event["meta"].get("adjustment") == "discount"
+            ),
+            None,
         )
         orders.append(
             {
@@ -196,6 +222,8 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "subtotal_cents": row["subtotal_cents"],
                 "delivery_fee_cents": row["delivery_fee_cents"],
                 "discount_cents": row["discount_cents"],
+                "discount_reason": adjustment.get("reason") if adjustment else None,
+                "discount_percent": adjustment.get("percent") if adjustment else None,
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
                 "items": items,
@@ -288,6 +316,42 @@ def _menu_context(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return menu
 
 
+def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """SELECT id, status, subtotal_cents, delivery_fee_cents, discount_cents,
+                  total_cents, payment_method, payment_status
+           FROM orders
+           WHERE customer_id = ? AND status NOT IN ('delivered','picked_up','canceled','refunded')
+           ORDER BY created_at DESC LIMIT 1""",
+        (customer_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    items = conn.execute(
+        """SELECT name_snapshot, qty, unit_price_cents, notes
+           FROM order_items WHERE order_id = ? ORDER BY created_at""",
+        (row["id"],),
+    ).fetchall()
+    return {
+        "status": row["status"],
+        "itens": [
+            {
+                "nome": item["name_snapshot"],
+                "qtd": item["qty"],
+                "preco": cents_to_brl(item["unit_price_cents"]),
+                "observacao": item["notes"],
+            }
+            for item in items
+        ],
+        "subtotal": cents_to_brl(row["subtotal_cents"]),
+        "entrega": cents_to_brl(row["delivery_fee_cents"]),
+        "desconto": cents_to_brl(row["discount_cents"]),
+        "total": cents_to_brl(row["total_cents"]),
+        "forma_pagamento": row["payment_method"],
+        "pagamento": row["payment_status"],
+    }
+
+
 def _resolve_items(conn: sqlite3.Connection, item_ids: list[str]) -> list[dict[str, Any]]:
     ids = [str(item) for item in item_ids if str(item).strip()][:12]
     if not ids:
@@ -351,7 +415,10 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         "SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS total FROM orders WHERE status = 'awaiting_payment'"
     ).fetchone()
     in_production = conn.execute(
-        "SELECT COUNT(*) AS n FROM orders WHERE status IN ('dispatched','in_production')"
+        "SELECT COUNT(*) AS n FROM orders WHERE status = 'in_production'"
+    ).fetchone()
+    new_orders = conn.execute(
+        "SELECT COUNT(*) AS n FROM orders WHERE status IN ('paid_confirmed','dispatched')"
     ).fetchone()
     unanswered = sum(1 for message in messages if message["status"] in ("queued", "blocked"))
     oldest = min(
@@ -395,6 +462,8 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
             "today_revenue_cents": paid_today["total"],
             "average_ticket_cents": (paid_today["total"] // paid_today["n"]) if paid_today["n"] else 0,
             "in_production": in_production["n"],
+            "new_orders": new_orders["n"],
+            "drafts": sum(1 for order in orders if order["status"] in ("draft", "quoted")),
             "awaiting_payment": awaiting["n"],
             "awaiting_value_cents": awaiting["total"],
             "receivable": len(receivable_orders),
@@ -506,7 +575,13 @@ def _advance(conn: sqlite3.Connection, order: dict[str, Any], target: str) -> No
         source="admin_declaration",
         payload_hash="demo",
     )
-    if target in ("paid_confirmed", "dispatched", "in_production"):
+    if target == "paid_confirmed":
+        return
+    transition_order(conn, order["id"], "dispatched", actor="human")
+    if target == "dispatched":
+        return
+    transition_order(conn, order["id"], "in_production", actor="human")
+    if target == "in_production":
         return
     for step in ("ready", "out_for_delivery", "delivered"):
         transition_order(conn, order["id"], step, actor="human")  # type: ignore[arg-type]
@@ -716,6 +791,50 @@ def _charge(conn: sqlite3.Connection, order_id: str) -> dict[str, Any]:
     return {"ok": True, "charge": charge}
 
 
+def _adjust(conn: sqlite3.Connection, order_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    reason = str(body.get("reason") or "").strip() or None
+    percent = body.get("percent")
+    final_total = body.get("total")
+    if final_total is None:
+        final_total = body.get("final_total")
+    discount = body.get("discount")
+    discount_cents = body.get("discount_cents")
+
+    kwargs: dict[str, Any] = {}
+    if percent not in (None, ""):
+        kwargs["percent"] = str(percent)
+    elif final_total not in (None, ""):
+        kwargs["final_total_cents"] = brl_to_cents(str(final_total))
+    elif discount_cents not in (None, ""):
+        kwargs["discount_cents"] = int(discount_cents)
+    elif discount not in (None, ""):
+        raw = str(discount).strip()
+        if raw.endswith("%"):
+            kwargs["percent"] = raw
+        else:
+            kwargs["discount_cents"] = brl_to_cents(raw)
+    else:
+        raise OrderAdjustError("informe o desconto em % ou o valor final")
+
+    result = payments.adjust_order(
+        conn, order_id, reason=reason, actor_ref="atendente", **kwargs
+    )
+    updated = result["order"]
+    return {
+        "ok": True,
+        "order_id": order_id,
+        "status": updated["status"],
+        "subtotal_cents": updated["subtotal_cents"],
+        "delivery_fee_cents": updated["delivery_fee_cents"],
+        "discount_cents": updated["discount_cents"],
+        "discount_reason": reason,
+        "total_cents": updated["total_cents"],
+        "charge": result["charge"],
+        "charge_changed": result["charge_changed"],
+        "charge_error": result["charge_error"],
+    }
+
+
 def _refresh_charge(conn: sqlite3.Connection, charge_id: str) -> dict[str, Any]:
     charge = payments.refresh_charge(conn, charge_id)
     return {"ok": True, "charge": charge}
@@ -898,6 +1017,21 @@ def _mp_poll_loop() -> None:
             policy = get_policy(conn)
             if policy.mp_configured:
                 mp_panel.sync(conn, days=1, notify_since=SERVER_STARTED_AT)
+                pending = conn.execute(
+                    "SELECT id, order_id FROM payment_charges WHERE status = 'pending'"
+                ).fetchall()
+                for charge in pending:
+                    try:
+                        result = payments.refresh_charge(conn, charge["id"])
+                        if result.get("status") == "approved":
+                            order = get_order(conn, charge["order_id"])
+                            status = order["status"] if order else "pago"
+                            print(
+                                f"[mp] Pix confirmado; pedido em {status}",
+                                flush=True,
+                            )
+                    except Exception as error:  # noqa: BLE001
+                        print(f"[mp] cobrança {charge['id']}: {str(error)[:120]}", flush=True)
         except Exception:
             pass
         finally:
@@ -1322,6 +1456,7 @@ class Handler(BaseHTTPRequestHandler):
                     menu=_menu_context(conn),
                     payment_mode=payment["mode"],
                     pix_key=payment["pix_key"],
+                    order=_order_context(conn, customer["id"]),
                 )
                 items = _resolve_items(conn, result.get("items") or [])
                 self._json(
@@ -1352,6 +1487,22 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("conversa não encontrada")
                 result = whatsapp_composer.fill(
                     text,
+                    phone=customer["phone_e164"],
+                    expected_name=customer["name"],
+                )
+                self._json(200, {"ok": True, **result})
+                return
+            if path == "/api/whatsapp/open":
+                thread_id = str(body.get("thread_id") or "").strip()
+                customer = conn.execute(
+                    """SELECT c.name, c.phone_e164 FROM whatsapp_threads t
+                       JOIN customers c ON c.id = t.customer_id
+                       WHERE t.id = ?""",
+                    (thread_id,),
+                ).fetchone()
+                if customer is None:
+                    raise ValueError("conversa não encontrada")
+                result = whatsapp_composer.open_chat(
                     phone=customer["phone_e164"],
                     expected_name=customer["name"],
                 )
@@ -1478,13 +1629,15 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|cancel|refund|settle)", path)
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle)", path)
             if match:
                 order_id, action = match.groups()
                 if action == "transition":
                     self._json(200, _transition(conn, order_id, str(body.get("to") or "")))
                 elif action == "confirm":
                     self._json(200, _confirm(conn, order_id, body))
+                elif action == "adjust":
+                    self._json(200, _adjust(conn, order_id, body))
                 elif action == "cancel":
                     result = order_refunds.cancel_order(
                         conn,

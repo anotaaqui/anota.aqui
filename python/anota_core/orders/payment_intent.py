@@ -1,6 +1,8 @@
 """Intenção de pagamento e pagamento ao entregador.
 
 O sistema reconhece o assunto nas mensagens do cliente e do atendente. Quando o
+cliente escolhe Pix, o pedido continua em rascunho, com o pagamento a receber,
+até o Mercado Pago confirmar ou o atendente declarar o recebimento. Quando o
 cliente confirma que quer pagar ao entregador, o pedido aberto é iniciado em
 produção, com a forma de pagamento registrada. O dinheiro é recebido na entrega.
 """
@@ -13,9 +15,8 @@ import time
 from typing import Any, Iterable
 
 from ..db import transaction
-from ..notifications import notify_transition
 from . import delivery
-from .repo import get_order, transition_order
+from .repo import get_order
 
 PIX_PHRASES = (
     "vou pagar",
@@ -165,29 +166,24 @@ def apply(
     order = _open_order(conn, customer["customer_id"])
     if order is None:
         return None
-    if order["status"] == "awaiting_payment":
-        return {"order_id": order["id"], "number": order["number"], "status": "awaiting_payment", "moved": False}
 
-    if order["status"] == "draft":
-        transition_order(
-            conn,
-            order["id"],
-            "quoted",
-            actor="system",
-            actor_ref="cliente confirmou intenção de pagamento",
+    # O pedido continua em rascunho. O Pix fica em "A receber" até a
+    # confirmação automática ou a declaração do atendente.
+    now = int(time.time() * 1000)
+    with transaction(conn):
+        conn.execute(
+            "UPDATE orders SET payment_method = 'pix_static', updated_at = ? WHERE id = ?",
+            (now, order["id"]),
         )
-    updated = transition_order(
-        conn,
-        order["id"],
-        "awaiting_payment",
-        actor="system",
-        actor_ref="cliente confirmou intenção de pagamento",
-    )
+    current = get_order(conn, order["id"]) or order
     return {
-        "order_id": updated["id"],
-        "number": updated["number"],
-        "status": updated["status"],
-        "moved": True,
+        "order_id": order["id"],
+        "number": order["number"],
+        "status": current["status"],
+        "payment": "pix",
+        "method": "pix_static",
+        "payment_status": current.get("payment_status", "pending"),
+        "moved": False,
     }
 
 
@@ -210,7 +206,15 @@ def _start_delivery(
     current = get_order(conn, order_id)
     if current is None:
         return None
-    if current["status"] in ("dispatched", "in_production", "ready", "out_for_delivery", "delivered", "picked_up"):
+    if current["status"] in (
+        "paid_confirmed",
+        "dispatched",
+        "in_production",
+        "ready",
+        "out_for_delivery",
+        "delivered",
+        "picked_up",
+    ):
         return {
             "order_id": order_id,
             "number": current["number"],
@@ -218,7 +222,8 @@ def _start_delivery(
             "payment": "delivery",
             "method": method,
             "payment_status": current["payment_status"],
-            "started": current["status"] in ("in_production", "ready", "out_for_delivery", "delivered"),
+            "started": current["status"]
+            in ("paid_confirmed", "dispatched", "in_production", "ready", "out_for_delivery", "delivered"),
         }
 
     updated = delivery.start_production(
@@ -226,7 +231,6 @@ def _start_delivery(
         order_id,
         actor_ref="cliente confirmou pagamento ao entregador",
     )
-    notify_transition(conn, order_id, "in_production")
     return {
         "order_id": order_id,
         "number": updated["number"],

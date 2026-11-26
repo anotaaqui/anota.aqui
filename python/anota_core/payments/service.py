@@ -9,6 +9,7 @@ from typing import Any
 from ..fsm import OrderTransitionError
 from ..ids import uuid7
 from ..notifications import notify_transition
+from ..orders import adjust as order_adjust
 from ..orders.repo import confirm_payment, get_order, sha256_text, transition_order
 from .mercadopago import MercadoPagoClient
 from .settings import (
@@ -51,6 +52,16 @@ def pending_charge(conn: sqlite3.Connection, order_id: str) -> dict[str, Any] | 
     return dict(row) if row is not None else None
 
 
+def supersede_pending(conn: sqlite3.Connection, order_id: str) -> int:
+    """Cancela a cobrança pendente para permitir gerar outra com novo valor."""
+    now = _now()
+    cursor = conn.execute(
+        "UPDATE payment_charges SET status = 'canceled', updated_at = ? WHERE order_id = ? AND status = 'pending'",
+        (now, order_id),
+    )
+    return cursor.rowcount
+
+
 def get_status(conn: sqlite3.Connection, order_id: str) -> dict[str, Any]:
     order = get_order(conn, order_id)
     if order is None:
@@ -80,7 +91,7 @@ def create_charge(
     order = get_order(conn, order_id)
     if order is None:
         raise ValueError(f"pedido não encontrado: {order_id}")
-    if order["status"] != "awaiting_payment":
+    if order["status"] not in ("draft", "quoted", "awaiting_payment"):
         raise ValueError(f"pedido em {order['status']} não aceita cobrança")
 
     existing = pending_charge(conn, order_id)
@@ -89,15 +100,18 @@ def create_charge(
 
     token = get_mercadopago_token(conn)
     sdk = client or MercadoPagoClient(token)
+    now = _now()
+    charge_id = uuid7(now)
+    external_reference = f"{order_id}:{charge_id}"
     result = sdk.create_pix(
         amount_cents=order["total_cents"],
         description=f"Pedido #{order['number']}",
-        external_reference=order["id"],
-        idempotency_key=f"order-{order['id']}",
+        external_reference=external_reference,
+        idempotency_key=(
+            f"order-{order['id']}-{order['total_cents']}-{order['updated_at']}"
+        ),
     )
 
-    now = _now()
-    charge_id = uuid7(now)
     conn.execute(
         """
         INSERT INTO payment_charges
@@ -110,7 +124,7 @@ def create_charge(
             charge_id,
             order_id,
             result.provider_payment_id,
-            order_id,
+            external_reference,
             order["total_cents"],
             "pending",
             result.copy_paste,
@@ -124,10 +138,59 @@ def create_charge(
             now,
         ),
     )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'pix_static', updated_at = ? WHERE id = ?",
+        (now, order_id),
+    )
     stored = get_charge(conn, charge_id)
     if stored is None:
         raise RuntimeError("cobrança não encontrada após criação")
     return _charge_public(stored)
+
+
+def adjust_order(
+    conn: sqlite3.Connection,
+    order_id: str,
+    *,
+    percent: str | None = None,
+    discount_cents: int | None = None,
+    final_total_cents: int | None = None,
+    reason: str | None = None,
+    actor_ref: str = "atendente",
+    client: MercadoPagoClient | None = None,
+) -> dict[str, Any]:
+    """Ajusta o valor e regenera a cobrança Pix pendente, se houver."""
+    before = pending_charge(conn, order_id)
+    updated = order_adjust.apply_discount(
+        conn,
+        order_id,
+        percent=percent,
+        discount_cents=discount_cents,
+        final_total_cents=final_total_cents,
+        reason=reason,
+        actor_ref=actor_ref,
+    )
+    charge = None
+    charge_error = None
+    charge_changed = False
+    if before is not None and before["amount_cents"] != updated["total_cents"]:
+        supersede_pending(conn, order_id)
+        charge_changed = True
+        if (
+            updated["total_cents"] > 0
+            and get_policy(conn).mode == "mercadopago"
+            and updated["payment_method"] == "pix_static"
+        ):
+            try:
+                charge = create_charge(conn, order_id, client=client)
+            except Exception as error:  # noqa: BLE001
+                charge_error = str(error)[:200]
+    return {
+        "order": updated,
+        "charge": charge,
+        "charge_changed": charge_changed,
+        "charge_error": charge_error,
+    }
 
 
 def refresh_charge(
@@ -187,7 +250,11 @@ def refresh_charge(
         )
         notify_transition(conn, charge["order_id"], "paid_confirmed")
         updated = get_charge(conn, charge_id)
-        return {**_charge_public(updated or charge), "order_status": "paid_confirmed"}
+        order = get_order(conn, charge["order_id"])
+        return {
+            **_charge_public(updated or charge),
+            "order_status": order["status"] if order else "paid_confirmed",
+        }
 
     if result.status in ("rejected", "canceled", "expired", "refunded"):
         conn.execute(

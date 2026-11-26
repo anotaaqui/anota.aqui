@@ -288,6 +288,7 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
     customer, thread = _ensure_customer_thread(conn, contact)
     stored = 0
     skipped = 0
+    stored_messages: list[dict[str, Any]] = []
     now = _now()
     queue_llm = False
     try:
@@ -355,6 +356,9 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
             ),
         )
         stored += 1
+        stored_messages.append(
+            {"direction": direction, "body": body, "sent_at": sent_at}
+        )
         if direction == "in":
             conn.execute(
                 "UPDATE whatsapp_threads SET last_inbound_at = MAX(COALESCE(last_inbound_at, 0), ?), last_seen_at = ?, updated_at = ? WHERE id = ?",
@@ -369,6 +373,7 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
     return {
         "stored": stored,
         "skipped": skipped,
+        "stored_messages": stored_messages,
         "thread": {
             "id": thread["id"],
             "customer": customer["name"],

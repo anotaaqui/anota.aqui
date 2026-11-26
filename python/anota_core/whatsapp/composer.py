@@ -91,6 +91,7 @@ class _Job:
     expected_name: str | None
     paste_only: bool = False
     image_path: str | None = None
+    open_only: bool = False
     done: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] | None = None
     error: str | None = None
@@ -187,6 +188,24 @@ def paste_image(
     return job.result or {}
 
 
+def open_chat(
+    *,
+    phone: str | None = None,
+    expected_name: str | None = None,
+    timeout: float = 45,
+) -> dict[str, Any]:
+    """Abre a conversa no WhatsApp Web sem preencher nada."""
+    if not _READY.is_set():
+        raise ComposerError("leitura BiDi offline; abra o Firefox pelo atalho anota.aqui")
+    job = _Job(body="", phone=phone, expected_name=expected_name, open_only=True)
+    _JOBS.put(job)
+    if not job.done.wait(timeout):
+        raise ComposerError("tempo esgotado ao abrir a conversa")
+    if job.error:
+        raise ComposerError(job.error)
+    return job.result or {}
+
+
 def process_jobs(
     evaluate: Callable[[str], dict[str, Any] | None],
     navigate: Callable[[str], None],
@@ -227,6 +246,10 @@ def _run(
 
     if not state or not state.get("main"):
         raise ComposerError("não consegui abrir a conversa no WhatsApp Web")
+    if job.open_only:
+        if not _matches(state, digits, job.expected_name):
+            raise ComposerError("a conversa aberta é outra")
+        return {"chat": state.get("name") or "", "opened": True}
     if not state.get("composer"):
         raise ComposerError("campo de mensagem não encontrado")
     if state.get("text"):

@@ -75,7 +75,7 @@ def test_politica_padrao_e_declaracao() -> None:
     paid = service.declare_paid(
         conn, order["id"], declared_by="admin", declaration="Recebi o comprovante do Pix."
     )
-    assert paid["status"] == "in_production"
+    assert paid["status"] == "paid_confirmed"
     assert paid["payment_status"] == "confirmed"
 
     event = conn.execute(
@@ -103,7 +103,7 @@ def test_mercadopago_permite_confirmacao_manual_para_dinheiro() -> None:
     paid = service.declare_paid(
         conn, order["id"], declared_by="atendente", declaration="Cliente paga na entrega", method="cash"
     )
-    assert paid["status"] == "in_production"
+    assert paid["status"] == "paid_confirmed"
     assert paid["payment_status"] == "confirmed"
     assert paid["payment_method"] == "cash"
     conn.close()
@@ -184,7 +184,7 @@ def test_poll_aprovado_confirma_pedido() -> None:
 
     assert result["status"] == "approved"
     updated = get_order(conn, order["id"])
-    assert updated["status"] == "in_production"
+    assert updated["status"] == "paid_confirmed"
     assert updated["payment_status"] == "confirmed"
 
     event = conn.execute(
@@ -224,6 +224,87 @@ def test_poll_pendente_mantem_pedido() -> None:
     result = service.refresh_charge(conn, charge["charge_id"], client=client)
     assert result["status"] == "pending"
     assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    conn.close()
+
+
+def setup_draft_order():
+    conn = make_test_db()
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Joao")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[
+            {"name": "X-Burguer", "unit_price_cents": 1890, "qty": 2},
+            {"name": "Batata", "unit_price_cents": 1200, "qty": 1},
+        ],
+        delivery_fee_cents=500,
+    )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'pix_static' WHERE id = ?", (order["id"],)
+    )
+    return conn, order
+
+
+def test_cobranca_e_confirmacao_a_partir_de_rascunho() -> None:
+    conn, order = setup_draft_order()
+    configure_mercadopago(conn, access_token="TEST-1234567890")
+    set_policy(conn, mode="mercadopago")
+
+    fake = FakeMercadoPago()
+    client = MercadoPagoClient("TEST-1234567890", transport=fake)
+    charge = service.create_charge(conn, order["id"], client=client)
+    draft = get_order(conn, order["id"])
+    assert draft["status"] == "draft"
+    assert draft["payment_method"] == "pix_static"
+
+    fake.status = "approved"
+    result = service.refresh_charge(conn, charge["charge_id"], client=client)
+    updated = get_order(conn, order["id"])
+    assert result["status"] == "approved"
+    assert updated["status"] == "paid_confirmed"
+    assert updated["payment_status"] == "confirmed"
+    conn.close()
+
+
+def test_declaracao_confirma_pagamento_de_rascunho() -> None:
+    conn, order = setup_draft_order()
+    paid = service.declare_paid(
+        conn,
+        order["id"],
+        declared_by="admin",
+        declaration="Pix recebido.",
+        method="pix_static",
+    )
+    assert paid["status"] == "paid_confirmed"
+    assert paid["payment_status"] == "confirmed"
+    conn.close()
+
+
+def test_desconto_regenera_cobranca_pix() -> None:
+    conn, order = setup_draft_order()
+    configure_mercadopago(conn, access_token="TEST-1234567890")
+    set_policy(conn, mode="mercadopago")
+
+    fake = FakeMercadoPago()
+    client = MercadoPagoClient("TEST-1234567890", transport=fake)
+    first = service.create_charge(conn, order["id"], client=client)
+
+    result = service.adjust_order(
+        conn,
+        order["id"],
+        percent="10",
+        reason="aniversário",
+        client=client,
+    )
+    assert result["order"]["total_cents"] == 4932
+    assert result["charge_changed"] is True
+    assert result["charge"]["amount_cents"] == 4932
+    old = service.get_charge(conn, first["charge_id"])
+    assert old["status"] == "canceled"
+    pending = service.pending_charge(conn, order["id"])
+    assert pending["amount_cents"] == 4932
+    assert fake.created == 2
     conn.close()
 
 

@@ -55,6 +55,17 @@ def test_ativar_sem_chave_falha() -> None:
     conn.close()
 
 
+def test_total_aparece_antes_da_forma_de_pagamento() -> None:
+    body = "Como você prefere pagar: Pix ou ao entregador?"
+    result = deepseek._with_order_total(body, "R$ 41,90")
+    assert result.startswith("Total: R$ 41,90.")
+    assert "Como você prefere pagar" in result
+
+    already = "Total: R$ 41,90. Como você prefere pagar?"
+    assert deepseek._with_order_total(already, "R$ 41,90") == already
+    assert deepseek._with_order_total(body, "") == body
+
+
 def test_classificacao_json(monkeypatch) -> None:
     conn = make_test_db()
     settings = ai_settings.update(

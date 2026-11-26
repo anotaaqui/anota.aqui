@@ -68,7 +68,7 @@ def test_declaracao_via_mcp_confirma_pedido():
         {"order_id": order["id"], "declared_by": "admin", "declaration": "Recebi o comprovante."},
     )
     assert is_error is False, text
-    assert get_order(conn, order["id"])["status"] == "in_production"
+    assert get_order(conn, order["id"])["status"] == "paid_confirmed"
     conn.close()
 
 

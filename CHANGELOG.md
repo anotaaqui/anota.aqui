@@ -5,6 +5,23 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.25] - 2026-11-26
+
+### Corrigido
+- Pedido novo não vai mais direto para **Em preparo**. Fica em **Novos** até a cozinha ou o atendente iniciar.
+- Pagamento Pix confirmado deixa o pedido em **Novos**; a produção só começa por ação humana.
+- Pagamento na entrega entra como **Novo/aceito**, com o valor em **A receber**, e só vai para produção quando a cozinha inicia.
+- Fatura pendente continua fora do faturamento; só pagamento confirmado conta como receita.
+
+### Adicionado
+- **Desconto declarado pelo atendente** em porcentagem ou valor final em reais, com motivo (aniversário, cliente fiel, promoção etc.).
+- Ajuste de desconto no pedido e na conversa do WhatsApp, com o total atual e o novo total apresentados na notificação.
+- Cobrança Pix pendente é substituída automaticamente pelo novo valor após o desconto.
+- LLM informa o total do pedido antes de perguntar ou falar da forma de pagamento.
+
+### Verificação
+- 141 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.24] - 2026-11-26
 
 ### Corrigido

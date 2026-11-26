@@ -234,10 +234,7 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
                    WHERE id = ?""",
                 (subtotal, fee, discount, subtotal + fee - discount, payload.get("notes"), now, reference["id"]),
             )
-        if reference["status"] == "draft":
-            transition_order(conn, reference["id"], "quoted", actor="human", actor_ref="ia:pedido")
-        if reference["status"] in {"draft", "quoted"}:
-            transition_order(conn, reference["id"], "awaiting_payment", actor="human", actor_ref="ia:pedido")
+        # O pedido continua em rascunho até o pagamento ser confirmado.
         return {
             "order_id": reference["id"],
             "number": reference["number"],
@@ -255,8 +252,7 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
         notes=payload.get("notes"),
         created_by="ia:pedido",
     )
-    transition_order(conn, order["id"], "quoted", actor="human", actor_ref="ia:pedido")
-    order = transition_order(conn, order["id"], "awaiting_payment", actor="human", actor_ref="ia:pedido")
+    # O pedido nasce em rascunho. Só entra na cozinha depois do pagamento.
     return {
         "order_id": order["id"],
         "number": order["number"],

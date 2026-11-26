@@ -14,7 +14,7 @@ from .outbox import repo as outbox
 
 # status -> (tema, event_key, texto)
 TEMPLATES: dict[str, tuple[str, str, str]] = {
-    "paid_confirmed": ("producao", "paid", "Pagamento confirmado! Seu pedido entrou na cozinha. Chega rapidinho."),
+    "paid_confirmed": ("producao", "paid", "Pagamento confirmado! Seu pedido entrou na fila da cozinha. Chega rapidinho."),
     "in_production": ("producao", "in_production", "Seu pedido está em preparo. Chega rapidinho."),
     "ready": ("entrega", "ready", "Seu pedido está pronto. Chega rapidinho."),
     "out_for_delivery": ("entrega", "out_for_delivery", "Seu pedido saiu para entrega. Chega rapidinho."),

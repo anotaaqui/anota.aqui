@@ -1,7 +1,7 @@
 """Painel do Mercado Pago: sincronização e estatísticas das transações Pix.
 
 As transações vêm da conta do Mercado Pago e são independentes dos pedidos.
-O vínculo com um pedido é opcional (external_reference = orders.id).
+O vínculo com um pedido é opcional (external_reference começa com orders.id).
 """
 
 from __future__ import annotations
@@ -34,9 +34,10 @@ def _parse_date(ms: int) -> str:
 
 def _upsert(conn: sqlite3.Connection, tx: TransactionResult, environment: str) -> None:
     order = None
-    if tx.external_reference:
+    reference = (tx.external_reference or "").split(":", 1)[0]
+    if reference:
         order = conn.execute(
-            "SELECT id FROM orders WHERE id = ?", (tx.external_reference,)
+            "SELECT id FROM orders WHERE id = ?", (reference,)
         ).fetchone()
 
     payload = f"{tx.provider_payment_id}:{tx.status}:{tx.amount_cents}:{tx.date_created_ms}"

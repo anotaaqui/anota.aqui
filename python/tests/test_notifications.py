@@ -30,7 +30,7 @@ def test_pagamento_cria_aviso() -> None:
     ).fetchone()
     assert item is not None
     assert item["status"] == "queued"
-    assert "entrou na cozinha" in item["body"]
+    assert "fila da cozinha" in item["body"]
     conn.close()
 
 
@@ -38,7 +38,7 @@ def test_saiu_para_entrega_cria_aviso_amigavel() -> None:
     conn, order = setup()
     payments.declare_paid(conn, order["id"], declared_by="admin", declaration="pago")
 
-    for step in ("ready", "out_for_delivery"):
+    for step in ("dispatched", "in_production", "ready", "out_for_delivery"):
         transition_order(conn, order["id"], step)
         notify_transition(conn, order["id"], step)
 
@@ -68,7 +68,7 @@ def test_link_de_acompanhamento_no_aviso(monkeypatch) -> None:
     conn, order = setup()
     payments.declare_paid(conn, order["id"], declared_by="admin", declaration="pago")
 
-    for step in ("ready", "out_for_delivery"):
+    for step in ("dispatched", "in_production", "ready", "out_for_delivery"):
         transition_order(conn, order["id"], step)
         notify_transition(conn, order["id"], step)
 

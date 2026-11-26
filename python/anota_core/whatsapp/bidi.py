@@ -24,6 +24,7 @@ except ImportError:  # pragma: no cover - ambiente sem a dependência
 
 from ..db import open_db, transaction
 from ..orders import ai as orders_ai
+from ..orders import discount_intent
 from ..orders import payment_intent
 from . import composer, inbound
 
@@ -275,39 +276,68 @@ def run_forever(db_path: str | Path) -> None:
                                 customer = (result.get("thread") or {}).get("customer") or "contato"
                                 print(f"[whatsapp] {result['stored']} mensagem(ns) de {customer}", flush=True)
                             if result.get("thread"):
-                                texts = [
-                                    str(message.get("body") or "")
-                                    for message in payload.get("messages", [])
-                                    if message.get("direction") != "out"
-                                ]
                                 outbound = [
                                     str(message.get("body") or "")
                                     for message in payload.get("messages", [])
                                     if message.get("direction") == "out"
                                 ]
+                                new_outbound = [
+                                    str(message.get("body") or "")
+                                    for message in result.get("stored_messages", [])
+                                    if message.get("direction") == "out"
+                                ]
+                                new_inbound = [
+                                    str(message.get("body") or "")
+                                    for message in result.get("stored_messages", [])
+                                    if message.get("direction") != "out"
+                                ]
                                 if result.get("stored"):
-                                    try:
-                                        created = orders_ai.auto_create(
-                                            conn, result["thread"]["id"], texts
-                                        )
-                                        if created:
+                                    if new_inbound:
+                                        try:
+                                            created = orders_ai.auto_create(
+                                                conn, result["thread"]["id"], new_inbound
+                                            )
+                                            if created:
+                                                print(
+                                                    f"[whatsapp] pedido #{created['number']} criado/atualizado automaticamente",
+                                                    flush=True,
+                                                )
+                                        except Exception as auto_error:  # noqa: BLE001
                                             print(
-                                                f"[whatsapp] pedido #{created['number']} criado/atualizado automaticamente",
+                                                f"[whatsapp] pedido automático: {str(auto_error)[:160]}",
                                                 flush=True,
                                             )
-                                    except Exception as auto_error:  # noqa: BLE001
+                                    discount = discount_intent.apply(
+                                        conn, result["thread"]["id"], new_outbound
+                                    )
+                                    if discount and discount.get("error"):
                                         print(
-                                            f"[whatsapp] pedido automático: {str(auto_error)[:160]}",
+                                            f"[whatsapp] desconto: {discount['error']}",
                                             flush=True,
                                         )
-                                moved = payment_intent.apply(
-                                    conn, result["thread"]["id"], texts, outbound
-                                )
-                                if moved and moved.get("moved"):
-                                    print(
-                                        f"[whatsapp] pedido #{moved['number']} aguardando pagamento",
-                                        flush=True,
-                                    )
+                                    elif discount:
+                                        print(
+                                            f"[whatsapp] desconto no pedido #{discount['number']}: "
+                                            f"{discount['previous_total_cents']} -> {discount['total_cents']}",
+                                            flush=True,
+                                        )
+                                    if new_inbound:
+                                        moved = payment_intent.apply(
+                                            conn,
+                                            result["thread"]["id"],
+                                            new_inbound,
+                                            outbound[-4:],
+                                        )
+                                        if moved and moved.get("payment") == "pix":
+                                            print(
+                                                f"[whatsapp] pedido #{moved['number']} aguardando Pix em rascunho",
+                                                flush=True,
+                                            )
+                                        elif moved and moved.get("moved"):
+                                            print(
+                                                f"[whatsapp] pedido #{moved['number']} aguardando pagamento",
+                                                flush=True,
+                                            )
                         finally:
                             conn.close()
                 else:

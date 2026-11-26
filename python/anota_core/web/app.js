@@ -49,8 +49,8 @@ const STATUS = {
   draft: ["Rascunho", "muted"],
   quoted: ["Orçado", "info"],
   awaiting_payment: ["Aguardando pagamento", "warn"],
-  paid_confirmed: ["Em andamento", "ok"],
-  dispatched: ["Em preparo", "info"],
+  paid_confirmed: ["Novo", "ok"],
+  dispatched: ["Novo", "info"],
   in_production: ["Em preparo", "warn"],
   ready: ["Pronto", "ok"],
   out_for_delivery: ["Saiu para entrega", "info"],
@@ -70,6 +70,7 @@ const OUTBOX = {
 };
 const THEME = { pedido: "Pedido", pagamento: "Pagamento", producao: "Produção", entrega: "Entrega", suporte: "Suporte", posvenda: "Pós-venda" };
 const CHANNEL = { whatsapp: "WhatsApp", panel: "Painel", qr: "QR Code", phone: "Telefone" };
+const METHOD = { pix_static: "Pix", cash: "Dinheiro", card: "Cartão", stripe: "Cartão online" };
 const ACTOR = { human: "Humano", agent: "Agente", provider: "Mercado Pago", system: "Sistema" };
 const MODE = { manual: "Manual", mercadopago: "Mercado Pago" };
 const CHARGE = {
@@ -134,6 +135,7 @@ const FILTERS = [
   { id: "all", label: "Todos" },
   { id: "open", label: "Em andamento" },
   { id: "awaiting_payment", label: "Aguardando pagamento" },
+  { id: "new", label: "Novos" },
   { id: "production", label: "Em preparo" },
   { id: "ready", label: "Prontos" },
   { id: "delivery", label: "Em entrega" },
@@ -534,8 +536,9 @@ function overview(data) {
   <div class="grid kpis">
     ${kpi("Pedidos hoje", count(m.today_orders), `Faturamento ${money(m.today_revenue_cents)}`, "orders")}
     ${kpi("Em preparo", count(m.in_production), "Na cozinha agora", "kitchen")}
-    ${kpi("Aguardando pagamento", count(m.awaiting_payment), `${money(m.awaiting_value_cents)} pendentes`, "money")}
-    ${kpi("A receber", count(m.receivable), `${money(m.receivable_cents)} na entrega`, "money")}
+    ${kpi("Novos", count(m.new_orders || 0), "Aguardando início", "clock")}
+    ${kpi("Rascunhos", count(m.drafts || 0), "Aguardando definição", "orders")}
+    ${kpi("A receber", count(m.receivable), `${money(m.receivable_cents)} a confirmar`, "money")}
     ${kpi("Fila de mensagens", count(m.unanswered), m.oldest_unanswered_at ? `Mais antiga ${relative(m.oldest_unanswered_at)}` : "Tudo em dia", "inbox")}
   </div>
 
@@ -589,19 +592,18 @@ function overview(data) {
 function filterOrders(orders, filter) {
   switch (filter) {
     case "open": return orders.filter((o) => !["delivered", "picked_up", "canceled", "refunded"].includes(o.status));
-    case "production": return orders.filter((o) => ["dispatched", "in_production"].includes(o.status));
+    case "new": return orders.filter((o) => ["paid_confirmed", "dispatched"].includes(o.status));
+    case "production": return orders.filter((o) => o.status === "in_production");
     case "delivery": return orders.filter((o) => o.status === "out_for_delivery");
     case "receivable": return orders.filter((o) => (
       o.receivable === true
       || (o.payment_status === "pending"
-        && ["cash", "card"].includes(o.payment_method)
-        && ["in_production", "ready", "out_for_delivery"].includes(o.status))
+        && (["awaiting_payment", "in_production", "ready", "out_for_delivery"].includes(o.status)
+          || (["draft", "quoted"].includes(o.status)
+            && ["pix_static", "cash", "card"].includes(o.payment_method))))
     ));
     case "faturado": return orders.filter((o) => (
-      o.faturado === true
-      || (o.payment_status === "confirmed"
-        && ["cash", "card"].includes(o.payment_method)
-        && ["delivered", "picked_up"].includes(o.status))
+      o.faturado === true || o.payment_status === "confirmed"
     ));
     case "done": return orders.filter((o) => ["delivered", "picked_up", "canceled", "refunded"].includes(o.status));
     case "all": return orders;
@@ -625,7 +627,7 @@ function orders(data) {
   <div class="toolbar">
     ${FILTERS.map((filter) => `<button class="chip ${state.filter === filter.id ? "active" : ""}" data-action="filter" data-filter="${filter.id}">${filter.label}</button>`).join("")}
   </div>
-  ${state.filter === "receivable" ? `<div class="note"><span>${icon("info", 18)}</span><div>A baixa da fatura é automática quando a cozinha ou o atendente marcar o pedido como <strong>entregue</strong>.</div></div>` : ""}
+  ${state.filter === "receivable" ? `<div class="note"><span>${icon("info", 18)}</span><div>Pix fica aqui até o Mercado Pago confirmar ou o atendente declarar o recebimento. Pagamento na entrega fica aqui até marcar o pedido como <strong>entregue</strong>.</div></div>` : ""}
   <div class="card">
     <table class="table">
       <thead><tr><th>Pedido</th><th>Cliente</th><th>Canal</th><th>Itens</th><th>Total</th><th>Status</th><th>Tempo</th></tr></thead>
@@ -679,16 +681,16 @@ function kitchen(data) {
     {
       title: "Novos",
       tone: "new",
-      statuses: ["paid_confirmed"],
-      action: () => ({ to: "start-production", label: "Iniciar preparo" }),
+      statuses: ["paid_confirmed", "dispatched"],
+      action: (order) => (order.status === "dispatched"
+        ? { to: "in_production", label: "Iniciar preparo" }
+        : { to: "start-production", label: "Iniciar preparo" }),
     },
     {
       title: "Em preparo",
       tone: "prep",
-      statuses: ["dispatched", "in_production"],
-      action: (order) => (order.status === "dispatched"
-        ? { to: "in_production", label: "Iniciar preparo" }
-        : { to: "ready", label: "Marcar pronto" }),
+      statuses: ["in_production"],
+      action: () => ({ to: "ready", label: "Marcar pronto" }),
     },
     {
       title: "Prontos",
@@ -705,8 +707,8 @@ function kitchen(data) {
   ];
   const active = data.orders.filter((order) => columns.some((column) => column.statuses.includes(order.status)));
   const late = active.filter((order) => minutesSince(order.updated_at || order.created_at) >= 25).length;
-  const newCount = active.filter((order) => order.status === "paid_confirmed").length;
-  const prepCount = active.filter((order) => ["dispatched", "in_production"].includes(order.status)).length;
+  const newCount = active.filter((order) => ["paid_confirmed", "dispatched"].includes(order.status)).length;
+  const prepCount = active.filter((order) => order.status === "in_production").length;
   const readyCount = active.filter((order) => order.status === "ready").length;
 
   return `
@@ -1005,7 +1007,7 @@ function waOrderCard(order) {
       <button class="btn primary sm" data-action="wa-order-commit">Criar pedido</button>
       <button class="btn ghost sm" data-action="wa-order-dismiss">Descartar</button>
     </div>
-    <div class="help">Entra como aguardando pagamento em Pedidos. A cozinha só recebe depois do pagamento confirmado; os detalhes (sem cebola, adicionais) seguem com os itens.</div>
+    <div class="help">Entra como rascunho em Pedidos e fica em A receber. A cozinha só recebe depois do pagamento confirmado; os detalhes (sem cebola, adicionais) seguem com os itens.</div>
   </div>`;
 }
 
@@ -1143,6 +1145,7 @@ function whatsappInbox(data, wa) {
             <option value="supplier" ${kind === "supplier" ? "selected" : ""}>Fornecedor</option>
             <option value="other" ${kind === "other" ? "selected" : ""}>Outro</option>
           </select>` : ""}
+          ${selected ? `<button class="btn sm ghost" data-action="wa-open" data-id="${esc(selected.id)}">Abrir no WhatsApp</button>` : ""}
         </div>
         ${canSuggest ? waSuggestBox(selected, suggestion, aiReady) : selected ? waKindNotice(kind) : ""}
         ${data.features?.order_detect && aiReady && selected && kind === "customer" ? `<div class="wa-order-bar">
@@ -1272,7 +1275,7 @@ function payments(data) {
           <td data-label="Valor" class="num">${money(charge.amount_cents)}</td>
           <td data-label="Criada" class="muted-2">${relative(charge.created_at)}</td>
           <td data-label=""><button class="btn sm" data-action="refresh-charge" data-id="${charge.id}">Conferir</button></td>
-        </tr>`).join("") : `<tr><td colspan="5"><div class="empty">Nenhuma cobrança ainda. Gere uma a partir de um pedido aguardando pagamento.</div></td></tr>`}
+        </tr>`).join("") : `<tr><td colspan="5"><div class="empty">Nenhuma cobrança ainda. Gere uma a partir de um pedido em rascunho ou aguardando pagamento.</div></td></tr>`}
       </tbody>
     </table>
   </div>`;
@@ -2069,20 +2072,22 @@ function renderDrawer() {
     return `<button class="btn ${danger ? "danger" : ""}" data-action="transition" data-id="${order.id}" data-to="${action.to}">${ACTION[action.to] || action.to}</button>`;
   }).join("");
 
-  const invoiced =
-    order.faturado === true
-    || (order.payment_status === "confirmed"
-      && ["cash", "card"].includes(order.payment_method)
-      && ["delivered", "picked_up"].includes(order.status));
+  const invoiced = order.payment_status === "confirmed";
   const deliveryPending =
     order.payment_status === "pending"
     && ["cash", "card"].includes(order.payment_method)
     && !["draft", "quoted", "awaiting_payment"].includes(order.status);
+  const pixPending = order.payment_status === "pending" && order.payment_method === "pix_static";
   const paymentLabel = invoiced
     ? "Fatura paga"
     : deliveryPending
       ? "Fatura na entrega"
-      : ({ pending: "Pendente", confirmed: "Confirmado", refunded: "Estornado" }[order.payment_status] || order.payment_status);
+      : pixPending
+        ? "Pix a receber"
+        : ({ pending: "Pendente", confirmed: "Confirmado", refunded: "Estornado" }[order.payment_status] || order.payment_status);
+  const canAdjust =
+    order.payment_status === "pending"
+    && !["delivered", "picked_up", "canceled", "refunded"].includes(order.status);
   const notices = state.data.outbox.filter((message) => message.order_id === order.id);
 
   drawer.innerHTML = `
@@ -2110,14 +2115,33 @@ function renderDrawer() {
         <div class="section-label">Totais</div>
         <div class="line"><span class="muted">Subtotal</span><span class="num">${money(order.subtotal_cents)}</span></div>
         <div class="line"><span class="muted">Entrega</span><span class="num">${money(order.delivery_fee_cents)}</span></div>
-        ${order.discount_cents ? `<div class="line"><span class="muted">Desconto</span><span class="num">-${money(order.discount_cents)}</span></div>` : ""}
+        ${order.discount_cents ? `<div class="line"><span class="muted">Desconto${order.discount_reason ? ` · ${esc(order.discount_reason)}` : ""}</span><span class="num">-${money(order.discount_cents)}</span></div>` : ""}
         <div class="line total"><span>Total</span><span class="num">${money(order.total_cents)}</span></div>
+        ${canAdjust ? `<div class="adjust-box">
+          <div class="field" style="margin-bottom:8px">
+            <label>Desconto ou valor final</label>
+            <div class="row">
+              <select class="input" id="adjust-mode" style="max-width:170px">
+                <option value="percent">Desconto %</option>
+                <option value="total">Valor final R$</option>
+                <option value="discount">Desconto R$</option>
+              </select>
+              <input class="input" id="adjust-value" placeholder="10 ou 30,00">
+              <button class="btn sm primary" data-action="apply-adjust" data-id="${order.id}">Aplicar</button>
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:4px">
+            <label>Motivo</label>
+            <input class="input" id="adjust-reason" placeholder="aniversário, cliente fiel, promoção...">
+          </div>
+          <div class="help">O total, o pagamento e a cobrança Pix são ajustados para o novo valor.</div>
+        </div>` : ""}
       </div>
 
       <div>
         <div class="section-label">Pagamento</div>
         <div class="line"><span class="muted">Situação</span><span>${paymentLabel}</span></div>
-        ${order.payment_method ? `<div class="line"><span class="muted">Forma</span><span>${esc(order.payment_method)}</span></div>` : ""}
+        ${order.payment_method ? `<div class="line"><span class="muted">Forma</span><span>${esc(METHOD[order.payment_method] || order.payment_method)}</span></div>` : ""}
         ${order.charge ? `<div class="line"><span class="muted">Cobrança</span><span>${badge(order.charge.status, "charge")}</span></div>
           ${order.charge.copy_paste ? `<div class="field" style="margin-top:8px"><textarea class="textarea" readonly>${esc(order.charge.copy_paste)}</textarea><button class="btn sm" data-action="copy-charge" data-id="${order.id}">${icon("copy", 14)} Copiar código Pix</button></div>` : ""}` : ""}
       </div>
@@ -2144,7 +2168,10 @@ function renderDrawer() {
       <div>
         <div class="section-label">Histórico</div>
         <div class="timeline">
-          ${order.events.map((event) => `<div class="tl">
+          ${order.events.map((event) => event.meta && event.meta.adjustment === "discount" ? `<div class="tl">
+            <span class="tl-dot"></span>
+            <div><div class="tl-title">Desconto aplicado${event.meta.reason ? ` · ${esc(event.meta.reason)}` : ""}</div><div class="tl-time">-${money(event.meta.discount_cents)}${event.meta.percent ? ` (${esc(event.meta.percent)}%)` : ""} · ${ACTOR[event.actor] || event.actor} · ${relative(event.ts)}</div></div>
+          </div>` : `<div class="tl">
             <span class="tl-dot"></span>
             <div><div class="tl-title">${event.from_status ? `${esc(STATUS[event.from_status][0])} → ` : ""}${esc(STATUS[event.to_status][0])}</div><div class="tl-time">${ACTOR[event.actor] || event.actor} · ${relative(event.ts)}</div></div>
           </div>`).join("")}
@@ -2817,6 +2844,21 @@ document.addEventListener("click", async (event) => {
       maybeAutoSuggest();
       break;
 
+    case "wa-open": {
+      const threadId = target.dataset.id;
+      if (!threadId) break;
+      try {
+        const result = await api("/api/whatsapp/open", { thread_id: threadId });
+        toast(
+          `Conversa aberta${result.chat ? `: ${result.chat}` : ""}. A leitura atualiza em instantes.`,
+          "ok",
+        );
+      } catch (error) {
+        toast(error.message || "Falha ao abrir a conversa", "bad");
+      }
+      break;
+    }
+
     case "wa-suggest":
       if (target.dataset.id) await requestSuggestion(target.dataset.id);
       break;
@@ -2980,7 +3022,7 @@ document.addEventListener("click", async (event) => {
         });
         state.waOrder = null;
         await load();
-        toast(`Pedido #${result.number} aguardando pagamento`, "ok");
+        toast(`Pedido #${result.number} em rascunho. Pagamento em A receber.`, "ok");
       } catch (error) {
         toast(error.message || "Falha ao criar pedido", "bad");
       }
@@ -3084,6 +3126,34 @@ document.addEventListener("click", async (event) => {
     case "charge":
       await run(() => api(`/api/orders/${id}/charge`, {}), "Cobrança gerada");
       break;
+
+    case "apply-adjust": {
+      const mode = ($("#adjust-mode") || {}).value || "percent";
+      const value = (($("#adjust-value") || {}).value || "").trim();
+      const reason = (($("#adjust-reason") || {}).value || "").trim();
+      if (!value) {
+        toast("Informe o desconto ou o valor final", "bad");
+        break;
+      }
+      const payload = { reason };
+      if (mode === "percent") payload.percent = value;
+      else if (mode === "total") payload.total = value;
+      else payload.discount = value;
+      try {
+        const result = await api(`/api/orders/${id}/adjust`, payload);
+        await load();
+        if (result.charge_error) {
+          toast(`Valor atualizado, mas a cobrança Pix falhou: ${result.charge_error}`, "bad");
+        } else if (result.charge_changed) {
+          toast(`Valor atualizado para ${money(result.total_cents)}. Nova cobrança Pix gerada.`, "ok");
+        } else {
+          toast(`Valor atualizado para ${money(result.total_cents)}`, "ok");
+        }
+      } catch (error) {
+        toast(error.message || "Falha ao ajustar o valor", "bad");
+      }
+      break;
+    }
 
     case "refresh-charge":
       await run(() => api(`/api/charges/${id}/refresh`, {}), "Cobrança consultada");

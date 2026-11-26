@@ -166,8 +166,14 @@ def confirm_payment(
         raise ValueError(f"pedido não encontrado: {order_id}")
 
     evidence = PaymentEvidence(source, True, amount_cents) if actor == "provider" else None
+    # Pedido em rascunho/orçado também pode ser pago: o Pix pode ser confirmado
+    # antes de o atendente iniciar o preparo. A máquina de estados é percorrida
+    # até "aguardando pagamento" antes da confirmação.
+    projected_status = (
+        "awaiting_payment" if order["status"] in ("draft", "quoted") else order["status"]
+    )
     context = OrderContext(
-        status=order["status"],
+        status=projected_status,  # type: ignore[arg-type]
         payment_status=order["payment_status"],
         actor=actor,  # type: ignore[arg-type]
         evidence=evidence,
@@ -177,6 +183,27 @@ def confirm_payment(
 
     if actor != "provider" and amount_cents > order["total_cents"]:
         raise ValueError(f"pagamento maior que o total ({amount_cents} > {order['total_cents']})")
+
+    if order["status"] in ("draft", "quoted"):
+        if order["status"] == "draft":
+            transition_order(
+                conn,
+                order_id,
+                "quoted",
+                actor="system",
+                actor_ref="pagamento confirmado",
+            )
+        transition_order(
+            conn,
+            order_id,
+            "awaiting_payment",
+            actor="system",
+            actor_ref="pagamento confirmado",
+        )
+        refreshed = get_order(conn, order_id)
+        if refreshed is None:
+            raise RuntimeError("pedido não encontrado após preparar pagamento")
+        order = refreshed
 
     now = _now()
     with transaction(conn):
@@ -214,24 +241,7 @@ def confirm_payment(
     updated = get_order(conn, order_id)
     if updated is None:
         raise RuntimeError("pedido não encontrado após pagamento")
-    if updated["status"] == "paid_confirmed":
-        # Pago (Pix, dinheiro ou cartão ao entregador) entra na cozinha na hora.
-        transition_order(
-            conn,
-            order_id,
-            "dispatched",
-            actor=actor,  # type: ignore[arg-type]
-            actor_ref=actor_ref,
-            run_id=run_id,
-        )
-        updated = transition_order(
-            conn,
-            order_id,
-            "in_production",
-            actor=actor,  # type: ignore[arg-type]
-            actor_ref=actor_ref,
-            run_id=run_id,
-        )
+    # O pedido fica em "Novos". A cozinha ou o atendente inicia o preparo.
     return updated
 
 

@@ -29,23 +29,29 @@ def setup(conn):
     return order
 
 
-def test_intencao_de_pagamento_move_rascunho_para_aguardando() -> None:
+def test_intencao_de_pagamento_mantem_rascunho_e_marca_pix() -> None:
     conn = make_test_db()
     order = setup(conn)
     moved = payment_intent.apply(conn, "thr_pay", ["vou pagar no pix"])
     assert moved is not None
-    assert moved["moved"] is True
-    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    assert moved["moved"] is False
+    assert moved["payment"] == "pix"
+    updated = get_order(conn, order["id"])
+    assert updated["status"] == "draft"
+    assert updated["payment_method"] == "pix_static"
+    assert updated["payment_status"] == "pending"
     conn.close()
 
 
-def test_intencao_de_pagamento_move_orcado_para_aguardando() -> None:
+def test_intencao_de_pagamento_mantem_orcado_ate_confirmar() -> None:
     conn = make_test_db()
     order = setup(conn)
     transition_order(conn, order["id"], "quoted")
     moved = payment_intent.apply(conn, "thr_pay", ["qual a chave pix?"])
     assert moved is not None
-    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    updated = get_order(conn, order["id"])
+    assert updated["status"] == "quoted"
+    assert updated["payment_method"] == "pix_static"
     conn.close()
 
 
@@ -73,7 +79,7 @@ def test_entregador_com_tudo_bem_inicia_producao() -> None:
     assert moved is not None
     assert moved["started"] is True
     updated = get_order(conn, order["id"])
-    assert updated["status"] == "in_production"
+    assert updated["status"] == "dispatched"
     assert updated["payment_method"] == "cash"
     assert updated["payment_status"] == "pending"
     conn.close()
@@ -84,12 +90,13 @@ def test_fatura_so_confirma_na_entrega() -> None:
     order = setup(conn)
     payment_intent.apply(conn, "thr_pay", ["tudo bem"], ["pode pagar ao entregador"])
     before = get_order(conn, order["id"])
-    assert before["status"] == "in_production"
+    assert before["status"] == "dispatched"
     assert before["payment_status"] == "pending"
 
     with pytest.raises(delivery_module.DeliveryPaymentError):
         delivery_module.settle(conn, order["id"])
 
+    transition_order(conn, order["id"], "in_production")
     transition_order(conn, order["id"], "ready")
     transition_order(conn, order["id"], "out_for_delivery")
     with pytest.raises(delivery_module.DeliveryPaymentError):
@@ -127,8 +134,10 @@ def test_pix_escolhido_depois_da_oferta_de_entregador_nao_inicia_entrega() -> No
         ["pode pagar ao entregador"],
     )
     assert moved is not None
-    assert moved["status"] == "awaiting_payment"
-    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    assert moved["status"] == "draft"
+    updated = get_order(conn, order["id"])
+    assert updated["status"] == "draft"
+    assert updated["payment_method"] == "pix_static"
     conn.close()
 
 

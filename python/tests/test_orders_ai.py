@@ -64,7 +64,7 @@ def test_commit_calcula_preco_e_preserva_observacoes() -> None:
         },
     )
     order = conn.execute("SELECT * FROM orders WHERE id = ?", (result["order_id"],)).fetchone()
-    assert order["status"] == "awaiting_payment"
+    assert order["status"] == "draft"
     assert order["subtotal_cents"] == 7200
     assert order["discount_cents"] == 400
     assert order["total_cents"] == 6800
@@ -113,7 +113,7 @@ def test_auto_create_cria_pedido_quando_nao_existe(monkeypatch) -> None:
     assert created is not None
     assert created["auto"] is True
     order = get_order(conn, created["order_id"])
-    assert order["status"] == "awaiting_payment"
+    assert order["status"] == "draft"
     assert order["subtotal_cents"] == 4400
     conn.close()
 
