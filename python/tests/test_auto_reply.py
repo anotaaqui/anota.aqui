@@ -159,6 +159,8 @@ def test_pergunta_existente_nao_recebe_outra() -> None:
     assert auto_reply._ensure_order_question(text, "order") == text
     assert auto_reply._asking_price("Sim, ficaria quanto ?") is True
     assert auto_reply._asking_price("bom dia") is False
+    assert auto_reply._mentions_meat("Extra de 3 unidades de parmegiana")
+    assert auto_reply._mentions_meat("Frango à milanesa")
 
 
 def test_sugestao_sem_carne_bloqueia_carne_da_llm(monkeypatch) -> None:

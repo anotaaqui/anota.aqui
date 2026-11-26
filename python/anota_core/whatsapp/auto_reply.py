@@ -324,6 +324,14 @@ MEAT_WORDS = (
     "costela",
     "porco",
     "camarao",
+    "parmegiana",
+    "milanesa",
+    "hamburguer",
+    "salsicha",
+    "atum",
+    "salmao",
+    "tilapia",
+    "frutos do mar",
 )
 
 

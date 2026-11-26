@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.54] - 2026-11-26
+
+### Corrigido
+- Sugestões sem carne também excluem parmegiana, milanesa, hambúrguer, salsicha, atum, salmão, tilápia e frutos do mar.
+
+### Verificação
+- 198 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.53] - 2026-11-26
 
 ### Corrigido
