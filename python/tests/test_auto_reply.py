@@ -154,6 +154,13 @@ def test_sugestao_sem_carne_usa_cardapio() -> None:
     conn.close()
 
 
+def test_pergunta_existente_nao_recebe_outra() -> None:
+    text = "Quer seguir com essa opção?"
+    assert auto_reply._ensure_order_question(text, "order") == text
+    assert auto_reply._asking_price("Sim, ficaria quanto ?") is True
+    assert auto_reply._asking_price("bom dia") is False
+
+
 def test_sugestao_sem_carne_bloqueia_carne_da_llm(monkeypatch) -> None:
     conn, _ = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="llm")

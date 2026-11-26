@@ -334,6 +334,41 @@ def test_retorno_pos_cancelamento_usa_contexto_do_cliente(monkeypatch) -> None:
     conn.close()
 
 
+def test_sugestao_com_preco_soma_combinacao(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": (
+                "Total da combinação: R$ 17,00 (estimativa até fechar o pedido). "
+                "Quer seguir com essa opção?"
+            ),
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    captured = {}
+
+    def fake_post(base_url, api_key, payload, timeout=45):
+        captured.update(json.loads(payload["messages"][1]["content"]))
+        return {"choices": [{"message": {"content": content}}]}
+
+    monkeypatch.setattr(deepseek, "_post", fake_post)
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "sim, ficaria quanto?"}],
+        order=None,
+        asking_price=True,
+    )
+    assert captured["perguntou_preco"] is True
+    assert "Total da combinação: R$ 17,00" in result["body"]
+    conn.close()
+
+
 def test_sugestao_envia_restricao_para_llm(monkeypatch) -> None:
     captured = {}
     content = json.dumps(

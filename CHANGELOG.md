@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.53] - 2026-11-26
+
+### Corrigido
+- Quando o cliente pergunta “quanto fica” uma combinação sugerida, o atendente soma apenas os itens citados e informa “Total da combinação: R$ X (estimativa até fechar o pedido)”.
+- Resposta que já termina com pergunta não recebe outra pergunta automática.
+- O total da combinação não cria pedido nem inclui entrega.
+
+### Verificação
+- 198 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.52] - 2026-11-26
 
 ### Corrigido

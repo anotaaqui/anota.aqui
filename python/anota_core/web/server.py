@@ -1754,6 +1754,7 @@ class Handler(BaseHTTPRequestHandler):
                     restriction=whatsapp_auto_reply._restriction(last_text),
                     for_children="crianca"
                     in whatsapp_auto_reply._normalize(last_text),
+                    asking_price=whatsapp_auto_reply._asking_price(last_text),
                 )
                 items = _resolve_items(conn, result.get("items") or [])
                 self._json(

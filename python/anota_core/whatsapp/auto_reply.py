@@ -196,6 +196,14 @@ def _mentions_meat(body: str) -> bool:
     return any(word in value for word in MEAT_WORDS)
 
 
+def _asking_price(text: str) -> bool:
+    value = _normalize(text)
+    return any(
+        word in value
+        for word in ("quanto", "preco", "valor", "fica", "sai por", "custa")
+    )
+
+
 def _conversation_flags(
     conn: sqlite3.Connection, thread_id: str, text: str
 ) -> tuple[str, bool]:
@@ -447,6 +455,8 @@ def _ensure_order_question(body: str, kind: str) -> str:
     text = (body or "").strip()
     if not text or kind != "order":
         return text
+    if "?" in text:
+        return text
     lowered = text.lower()
     if "pedir" in lowered or "pedido" in lowered:
         return text
@@ -539,6 +549,7 @@ def _llm_reply(
     reopening: bool = False,
     restriction: str = "",
     for_children: bool = False,
+    asking_price: bool = False,
 ) -> str | None:
     if not ai_settings.ready(conn):
         return None
@@ -568,6 +579,7 @@ def _llm_reply(
         reopening=reopening,
         restriction=restriction,
         for_children=for_children,
+        asking_price=asking_price,
     )
     if not result.get("should_reply"):
         return None
@@ -596,6 +608,7 @@ def generate(
         return None, "other"
     kind = classify(text)["kind"]
     restriction, for_children = _conversation_flags(conn, thread_id, text)
+    asking_price = _asking_price(text)
     if kind == "other":
         if mode == "llm":
             try:
@@ -606,6 +619,7 @@ def generate(
                     reopening=reopening,
                     restriction=restriction,
                     for_children=for_children,
+                    asking_price=asking_price,
                 )
             except Exception:  # noqa: BLE001
                 body = None

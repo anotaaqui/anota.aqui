@@ -191,6 +191,10 @@ da categoria em cada linha.
 
 Se não houver "pedido_atual" em aberto, NÃO fale de endereço, NÃO informe total
   e NÃO some os itens; apenas pergunte o que o cliente quer pedir.
+Exceção: se "perguntou_preco" for true e você tiver acabado de sugerir uma
+combinação, some SOMENTE os itens citados e escreva
+"Total da combinação: R$ X (estimativa até fechar o pedido)". Não inclua
+entrega, não invente item e não crie pedido.
 
 Se "retorno_pos_cancelamento" for true:
 - O cliente está voltando depois de um atendimento encerrado por cancelamento.
@@ -307,6 +311,7 @@ def suggest_reply(
     reopening: bool = False,
     restriction: str = "",
     for_children: bool = False,
+    asking_price: bool = False,
     timeout: int = 45,
 ) -> dict[str, Any]:
     transcript = []
@@ -328,6 +333,7 @@ def suggest_reply(
         "retorno_pos_cancelamento": reopening,
         "restricao_alimentar": restriction,
         "para_crianca": for_children,
+        "perguntou_preco": asking_price,
         "entrega_humanizada": {
             "pedir_referencia": request_reference,
             "perguntar_subida": request_access,
