@@ -175,6 +175,27 @@ def _is_consultation(text: str) -> bool:
     return any(word in value for word in CONSULT_WORDS)
 
 
+def _restriction(text: str) -> str:
+    value = _normalize(text)
+    if any(
+        word in value
+        for word in (
+            "sem carne",
+            "nao come carne",
+            "vegetarian",
+            "vegan",
+            "sem proteina",
+        )
+    ):
+        return "sem_carne"
+    return ""
+
+
+def _mentions_meat(body: str) -> bool:
+    value = _normalize(body)
+    return any(word in value for word in MEAT_WORDS)
+
+
 def classify(text: str) -> dict[str, Any]:
     value = _normalize(text)
     if not value:
@@ -487,6 +508,8 @@ def _llm_reply(
     customer: dict[str, Any],
     *,
     reopening: bool = False,
+    restriction: str = "",
+    for_children: bool = False,
 ) -> str | None:
     if not ai_settings.ready(conn):
         return None
@@ -514,6 +537,8 @@ def _llm_reply(
         request_access=kitchen_settings.get_request_access(conn),
         customer_context=_customer_context(conn, customer["id"]),
         reopening=reopening,
+        restriction=restriction,
+        for_children=for_children,
     )
     if not result.get("should_reply"):
         return None
@@ -541,10 +566,19 @@ def generate(
     if _is_spam(text):
         return None, "other"
     kind = classify(text)["kind"]
+    restriction = _restriction(text)
+    for_children = "crianca" in _normalize(text)
     if kind == "other":
         if mode == "llm":
             try:
-                body = _llm_reply(conn, thread_id, customer, reopening=reopening)
+                body = _llm_reply(
+                    conn,
+                    thread_id,
+                    customer,
+                    reopening=reopening,
+                    restriction=restriction,
+                    for_children=for_children,
+                )
             except Exception:  # noqa: BLE001
                 body = None
             if body:
@@ -554,10 +588,19 @@ def generate(
         return heuristic_reply(conn, customer, text, kind), kind
     if mode == "llm" and (kind != "greeting" or reopening):
         try:
-            body = _llm_reply(conn, thread_id, customer, reopening=reopening)
+            body = _llm_reply(
+                conn,
+                thread_id,
+                customer,
+                reopening=reopening,
+                restriction=restriction,
+                for_children=for_children,
+            )
         except Exception:  # noqa: BLE001
             body = None
         if body:
+            if restriction == "sem_carne" and _mentions_meat(body):
+                return _suggestion_text(conn), kind
             return _ensure_order_question(body, kind), kind
     if kind == "greeting" and reopening:
         return _reopening_reply(conn, customer), kind

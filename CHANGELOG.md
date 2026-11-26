@@ -5,6 +5,17 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.49] - 2026-11-26
+
+### Corrigido
+- Sugestão para “sem carne” não pode citar frango, carne, peixe, fígado, costela e outros itens com proteína animal.
+- Se a LLM desobedecer, a resposta cai para uma sugestão montada só com acompanhamentos reais do cardápio.
+- A LLM recebe a restrição alimentar e o pedido para criança, além do aviso de que a cozinha confirma a adaptação.
+- Sugestões usam uma linha por opção, sem repetir a categoria em cada linha.
+
+### Verificação
+- 191 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.48] - 2026-11-26
 
 ### Adicionado

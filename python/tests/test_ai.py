@@ -334,6 +334,39 @@ def test_retorno_pos_cancelamento_usa_contexto_do_cliente(monkeypatch) -> None:
     conn.close()
 
 
+def test_sugestao_envia_restricao_para_llm(monkeypatch) -> None:
+    captured = {}
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Sugiro arroz, feijão, purê e legumes, sem a proteína. Quer?",
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+
+    def fake_post(base_url, api_key, payload, timeout=45):
+        captured.update(json.loads(payload["messages"][1]["content"]))
+        return {"choices": [{"message": {"content": content}}]}
+
+    monkeypatch.setattr(deepseek, "_post", fake_post)
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "o que sugere sem carne para criança"}],
+        restriction="sem_carne",
+        for_children=True,
+    )
+    assert captured["restricao_alimentar"] == "sem_carne"
+    assert captured["para_crianca"] is True
+    assert "sem a proteína" in result["body"]
+    conn.close()
+
+
 def test_sugestao_bloqueia_fornecedor(monkeypatch) -> None:
     content = json.dumps(
         {

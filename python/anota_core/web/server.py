@@ -1729,6 +1729,14 @@ class Handler(BaseHTTPRequestHandler):
                 settings = ai_settings.get(conn)
                 key = ai_settings.get_key(conn)
                 payment = snapshot(conn)
+                last_text = next(
+                    (
+                        str(row["body"] or "")
+                        for row in rows
+                        if row["direction"] == "in"
+                    ),
+                    "",
+                )
                 result = ai_deepseek.suggest_reply(
                     settings,
                     key,
@@ -1740,6 +1748,12 @@ class Handler(BaseHTTPRequestHandler):
                     order=_order_context(conn, customer["id"]),
                     request_reference=kitchen_settings.get_request_reference(conn),
                     request_access=kitchen_settings.get_request_access(conn),
+                    customer_context=whatsapp_auto_reply._customer_context(
+                        conn, customer["id"]
+                    ),
+                    restriction=whatsapp_auto_reply._restriction(last_text),
+                    for_children="crianca"
+                    in whatsapp_auto_reply._normalize(last_text),
                 )
                 items = _resolve_items(conn, result.get("items") or [])
                 self._json(

@@ -154,6 +154,31 @@ def test_sugestao_sem_carne_usa_cardapio() -> None:
     conn.close()
 
 
+def test_sugestao_sem_carne_bloqueia_carne_da_llm(monkeypatch) -> None:
+    conn, _ = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    captured = {}
+
+    def fake_llm(conn, thread_id, customer, **kwargs):
+        captured.update(kwargs)
+        return "Sugiro Frango à Milanesa sem a carne."
+
+    monkeypatch.setattr(auto_reply, "_llm_reply", fake_llm)
+    body, kind = auto_reply.generate(
+        conn,
+        "thr_auto",
+        "o que sugere sem carne para criança",
+        mode="llm",
+    )
+    assert kind in ("order", "question")
+    assert captured["restriction"] == "sem_carne"
+    assert captured["for_children"] is True
+    assert "Frango" not in body
+    assert "sem a proteína" in body
+    assert "cozinha confirma" in body
+    conn.close()
+
+
 def test_processa_sugestao_para_crianca(monkeypatch) -> None:
     conn, _ = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")

@@ -175,6 +175,20 @@ Quando o cliente pedir sugestão, adaptação ou tiver restrição alimentar
 - não invente item, preço, sabor ou disponibilidade;
 - termine perguntando se ele quer seguir com uma das sugestões.
 
+Se "restricao_alimentar" for "sem_carne":
+- NUNCA cite frango, carne, peixe, fígado, costela, bacon, linguiça, presunto
+  ou camarão como sugestão.
+- Monte a sugestão só com acompanhamentos e extras reais do cardápio, como
+  arroz, feijão, purê, legumes, batata, abóbora e salada.
+- Se um prato tiver acompanhamentos, ofereça a versão sem a proteína,
+  descrevendo apenas os acompanhamentos.
+- Se não houver prato principal sem carne, diga que a cozinha monta um prato
+  com os acompanhamentos e confirma a adaptação.
+Se "para_crianca" for true, prefira sabores suaves, porções menores e alimentos
+fáceis de comer.
+Nas sugestões, use uma linha por opção começando com "• " e não repita o nome
+da categoria em cada linha.
+
 Se não houver "pedido_atual" em aberto, NÃO fale de endereço, NÃO informe total
   e NÃO some os itens; apenas pergunte o que o cliente quer pedir.
 
@@ -291,6 +305,8 @@ def suggest_reply(
     request_access: bool = True,
     customer_context: dict[str, Any] | None = None,
     reopening: bool = False,
+    restriction: str = "",
+    for_children: bool = False,
     timeout: int = 45,
 ) -> dict[str, Any]:
     transcript = []
@@ -310,6 +326,8 @@ def suggest_reply(
         "pedido_atual": order or {},
         "contexto_cliente": customer_context or {},
         "retorno_pos_cancelamento": reopening,
+        "restricao_alimentar": restriction,
+        "para_crianca": for_children,
         "entrega_humanizada": {
             "pedir_referencia": request_reference,
             "perguntar_subida": request_access,
