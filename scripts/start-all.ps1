@@ -180,6 +180,12 @@ function Start-Browser {
         return
     }
 
+    $bidiActive = Test-NetConnection -ComputerName 127.0.0.1 -Port 9222 -InformationLevel Quiet
+    if ($bidiActive) {
+        Write-Step "Firefox e BiDi ja ativos; navegador mantido"
+        return
+    }
+
     Ensure-Profile
 
     $firefox = Resolve-Firefox

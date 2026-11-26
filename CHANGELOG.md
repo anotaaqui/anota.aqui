@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.61] - 2026-11-26
+
+### Corrigido
+- `start-all` mantém o Firefox quando o BiDi já está ativo, sem abrir outra janela.
+
+### Verificação
+- 210 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.60] - 2026-11-26
 
 ### Adicionado
