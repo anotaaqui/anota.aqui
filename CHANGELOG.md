@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.12] - 2026-11-26
+
+### Alterado
+- Faixa-manifesto movida para o **topo da landing page**, logo abaixo do cabeçalho e antes do hero, como primeira mensagem da página.
+- No desktop ela usa duas colunas; no mobile, empilha.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; site sem termos, planos ou demonstração; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.11] - 2026-11-26
 
 ### Adicionado
