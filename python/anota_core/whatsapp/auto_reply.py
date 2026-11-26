@@ -19,6 +19,7 @@ from ..ai import settings as ai_settings
 from ..catalog.context import menu_context
 from ..db import open_db
 from ..money import cents_to_brl
+from ..orders.address import address_for_order
 from ..outbox import repo as outbox
 from ..payments.settings import snapshot as payment_snapshot
 from ..paths import resolve_db_path
@@ -146,7 +147,7 @@ def _customer(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any] | None
 def _open_order(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any] | None:
     row = conn.execute(
         """SELECT id, number, status, total_cents, payment_method, payment_status,
-                  discount_cents
+                  discount_cents, address_id
            FROM orders
            WHERE customer_id = ? AND status NOT IN ('delivered','picked_up','canceled','refunded')
            ORDER BY created_at DESC LIMIT 1""",
@@ -180,11 +181,12 @@ def _payment_text(conn: sqlite3.Connection, customer_id: str) -> str:
     if order is None:
         return "Me diga o valor ou o item que você quer pagar."
     total = cents_to_brl(int(order["total_cents"]))
+    address_note = "" if order.get("address_id") else "\nPara a entrega, me informe rua, número, bairro e cidade."
     if order["payment_method"] in ("cash", "card"):
         method = "dinheiro ou cartão" if order["payment_method"] == "cash" else "cartão"
         return (
             f"Seu pedido está em {total}. O pagamento é na entrega, em {method}. "
-            "Seu pedido está na fila da cozinha. Chega rapidinho."
+            f"Seu pedido está na fila da cozinha. Chega rapidinho.{address_note}"
         )
     key = payment.get("pix_key") or ""
     if payment.get("mode") == "mercadopago" and key:
@@ -214,11 +216,12 @@ def heuristic_reply(
     if kind in ("order", "question") and order is not None:
         total = cents_to_brl(int(order["total_cents"]))
         status = STATUS_LABELS.get(order["status"], order["status"])
+        address_note = "" if order.get("address_id") else " Para a entrega, me informe rua, número, bairro e cidade."
         if kind == "question":
-            return f"Seu pedido está {status}. Total: {total}. Chega rapidinho."
+            return f"Seu pedido está {status}. Total: {total}. Chega rapidinho.{address_note}"
         return (
             f"Anotei seu pedido. Total: {total}. "
-            "Como prefere pagar: Pix ou ao entregador?"
+            f"Como prefere pagar: Pix ou ao entregador?{address_note}"
         )
     if kind in ("order", "question"):
         return _menu_text(conn)
@@ -247,6 +250,7 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
         ],
         "total": cents_to_brl(order["total_cents"]),
         "desconto": cents_to_brl(order["discount_cents"]),
+        "endereco": address_for_order(conn, order["id"]),
         "forma_pagamento": order["payment_method"],
         "pagamento": order["payment_status"],
     }
@@ -369,6 +373,7 @@ def _process(
 
 STATUS_KEYS = (
     "paid",
+    "address_request",
     "in_production",
     "ready",
     "out_for_delivery",

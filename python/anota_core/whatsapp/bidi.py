@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - ambiente sem a dependência
     websocket = None
 
 from ..db import open_db, transaction
+from ..orders import address_intent
 from ..orders import ai as orders_ai
 from ..orders import discount_intent
 from ..orders import payment_intent
@@ -310,6 +311,20 @@ def run_forever(db_path: str | Path) -> None:
                                         except Exception as auto_error:  # noqa: BLE001
                                             print(
                                                 f"[whatsapp] pedido automático: {str(auto_error)[:160]}",
+                                                flush=True,
+                                            )
+                                        try:
+                                            attached = address_intent.apply(
+                                                conn, result["thread"]["id"], new_inbound
+                                            )
+                                            if attached:
+                                                print(
+                                                    f"[whatsapp] endereço salvo no pedido #{attached['number']}",
+                                                    flush=True,
+                                                )
+                                        except Exception as address_error:  # noqa: BLE001
+                                            print(
+                                                f"[whatsapp] endereço: {str(address_error)[:160]}",
                                                 flush=True,
                                             )
                                     discount = discount_intent.apply(

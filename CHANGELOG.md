@@ -5,6 +5,21 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.38] - 2026-11-26
+
+### Adicionado
+- **Captura do endereço na resposta do cliente**, inclusive com o pedido já em produção.
+- Pedido de endereço automático quando a entrega ainda não tem endereço.
+- A LLM e o modo heurístico pedem rua, número, bairro e cidade antes de confirmar a entrega.
+- O endereço capturado aparece no card do pedido, na cozinha, na comanda e no mapa.
+
+### Corrigido
+- Avisos de status da fila são enviados automaticamente quando a resposta automática está ligada.
+- O pedido em preparo agora informa o cliente e, se faltar endereço, pede o endereço na sequência.
+
+### Verificação
+- 165 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.37] - 2026-11-26
 
 ### Adicionado

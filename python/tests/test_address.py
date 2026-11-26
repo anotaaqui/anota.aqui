@@ -4,6 +4,8 @@ import pytest
 
 from anota_core.db import make_test_db
 from anota_core.orders import address as order_address
+from anota_core.orders import address_intent
+from anota_core.orders.address_parse import parse_address
 from anota_core.orders.repo import create_order
 from anota_core.outbox.repo import ensure_customer
 
@@ -83,6 +85,41 @@ def test_endereco_obrigatorio() -> None:
     conn, _, order = setup()
     with pytest.raises(order_address.AddressError):
         order_address.set_address(conn, order["id"], {"number": "10"})
+    conn.close()
+
+
+def test_extrai_endereco_da_mensagem() -> None:
+    assert parse_address(["Rua das Flores, 123"]) == {
+        "street": "Rua das Flores",
+        "number": "123",
+    }
+    assert parse_address(["Avenida Brasil 456, Centro"]) == {
+        "street": "Avenida Brasil",
+        "number": "456",
+    }
+    assert parse_address(["bom dia, tudo bem?"]) is None
+
+
+def test_captura_endereco_com_pedido_em_producao() -> None:
+    conn, customer, order = setup()
+    now = int(time.time() * 1000)
+    conn.execute(
+        """INSERT INTO whatsapp_threads
+           (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+           VALUES ('thr_addr', ?, ?, ?, ?, ?)""",
+        (customer["id"], customer["phone_e164"], now, now, now),
+    )
+    conn.execute(
+        "UPDATE orders SET status = 'in_production' WHERE id = ?", (order["id"],)
+    )
+    result = address_intent.apply(
+        conn, "thr_addr", ["Rua das Palmeiras, 45, Centro"]
+    )
+    assert result is not None
+    assert result["number"] == order["number"]
+    saved = order_address.address_for_order(conn, order["id"])
+    assert saved["street"] == "Rua das Palmeiras"
+    assert saved["number"] == "45"
     conn.close()
 
 

@@ -6,7 +6,6 @@ desconto e total e cria o rascunho. Nenhum preço vem do modelo.
 
 from __future__ import annotations
 
-import re
 import sqlite3
 import time
 import unicodedata
@@ -19,6 +18,7 @@ from ..db import transaction
 from ..ids import uuid7
 from ..whatsapp import contacts
 from . import address as order_address
+from .address_parse import parse_address
 from .repo import create_order, transition_order
 
 EDITABLE_STATUSES = ("draft", "quoted", "awaiting_payment")
@@ -84,25 +84,6 @@ def _recent_orders(conn: sqlite3.Connection, customer_id: str, limit: int = 5) -
     return result
 
 
-ADDRESS_RE = re.compile(
-    r"\b(rua|avenida|av\.?|travessa|tv\.?|alameda|estrada|rodovia)\s+"
-    r"([^\n,;]+?)[,\s]+(?:n[º°o]?\.?\s*)?(\d{1,5}[a-zA-Z]?)\b",
-    re.IGNORECASE,
-)
-
-
-def _heuristic_address(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
-    for message in reversed(messages):
-        body = str(message.get("body") or "")
-        match = ADDRESS_RE.search(body)
-        if match:
-            return {
-                "street": f"{match.group(1)} {match.group(2)}".strip(),
-                "number": match.group(3),
-            }
-    return None
-
-
 def _heuristic_fulfillment(messages: list[dict[str, Any]]) -> str | None:
     text = " ".join(str(message.get("body") or "") for message in messages[-6:]).lower()
     if any(word in text for word in ("retirar", "retirada", "buscar", "vou buscar")):
@@ -155,7 +136,9 @@ def detect(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any]:
     reference = _reference_order(recent, extraction.get("reference_order"))
     address = extraction.get("address")
     if not isinstance(address, dict) or not address.get("street"):
-        address = _heuristic_address(messages)
+        address = parse_address(
+            [str(message.get("body") or "") for message in messages]
+        )
     fulfillment = extraction.get("fulfillment") or _heuristic_fulfillment(messages)
     if address and not fulfillment:
         fulfillment = "delivery"
