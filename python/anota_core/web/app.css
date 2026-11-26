@@ -979,6 +979,14 @@ body.kitchen-mode .ticket-items { font-size: 13px; }
 .cat-items { display: grid; }
 .cat-item { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 16px; border-bottom: 1px solid var(--border); }
 .cat-item:last-child { border-bottom: 0; }
+.cat-item.is-off { opacity: .62; }
+.cat-item.is-off .cat-thumb { filter: grayscale(1); }
+.cat-side { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.cat-side .btn { white-space: nowrap; }
+@media (max-width: 620px) {
+  .cat-item { grid-template-columns: 44px minmax(0, 1fr); }
+  .cat-side { grid-column: 1 / -1; justify-content: space-between; }
+}
 .cat-thumb {
   width: 52px; height: 52px;
   border-radius: 8px;

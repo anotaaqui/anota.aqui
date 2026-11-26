@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.68] - 2026-11-26
+
+### Adicionado
+- Ativar e desativar pratos no Cardápio sem apagar o cadastro.
+- Itens desativados somem do cardápio do WhatsApp e das sugestões, mas mantêm histórico e podem ser reativados.
+- Reimportações do KiCardápio e o assistente de cardápio preservam o estado ativo/inativo do item.
+
+### Verificação
+- 219 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.67] - 2026-11-26
 
 ### Corrigido

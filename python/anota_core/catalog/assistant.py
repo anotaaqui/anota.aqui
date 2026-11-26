@@ -251,7 +251,7 @@ def commit(conn: sqlite3.Connection, operations: Any) -> dict[str, Any]:
                 conn.execute(
                     """UPDATE items SET price_cents = ?, description = COALESCE(?, description),
                               image_url = COALESCE(?, image_url), image_path = COALESCE(?, image_path),
-                              station_id = COALESCE(?, station_id), active = 1, updated_at = ?
+                              station_id = COALESCE(?, station_id), updated_at = ?
                        WHERE id = ?""",
                     (
                         operation["price_cents"],

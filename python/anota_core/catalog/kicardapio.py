@@ -389,7 +389,7 @@ def import_menu(conn: sqlite3.Connection, payload: dict[str, Any], mode: str = "
             if existing is not None:
                 conn.execute(
                     """UPDATE items SET category_id = ?, name = ?, description = ?, price_cents = ?,
-                         station_id = ?, active = 1, sort = ?, image_url = ?,
+                         station_id = ?, sort = ?, image_url = ?,
                          source = 'kicardapio', external_id = ?, updated_at = ?
                        WHERE id = ?""",
                     (

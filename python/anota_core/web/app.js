@@ -1640,23 +1640,33 @@ function whatsappInbox(data, wa) {
 
 function menu(data) {
   const total = data.catalog.reduce((sum, category) => sum + category.items.length, 0);
+  const active = data.catalog.reduce(
+    (sum, category) => sum + (category.items || []).filter((item) => item.active).length,
+    0,
+  );
   const thumb = (item) => item.image_url
     ? `<img class="cat-thumb" src="${esc(item.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" width="52" height="52">`
     : `<span class="cat-thumb empty" aria-hidden="true">${esc((item.name || "?").slice(0, 1).toUpperCase())}</span>`;
   return `
   <div class="page-head">
-    <div><h2>Cardápio</h2><p>${data.catalog.length} categorias · ${total} itens</p></div>
+    <div><h2>Cardápio</h2><p>${data.catalog.length} categorias · ${active} ativos de ${total} itens</p></div>
     <div class="row">${data.features?.menu_assistant && data.ai?.enabled && data.ai?.configured ? `<button class="btn" data-action="ma-open">Assistente de cardápio</button>` : ""}<button class="btn primary" data-action="kc-open">Importar cardápio</button></div>
   </div>
-  <div class="note"><span>${icon("menu", 18)}</span><div>${data.catalog.length ? "Leitura nesta versão. Reimporte pelo KiCardápio para atualizar preços e itens." : "Cardápio vazio. Importe o cardápio público de um restaurante do KiCardápio."}</div></div>
+  <div class="note"><span>${icon("menu", 18)}</span><div>Ative ou desative um prato quando faltar. Itens desativados continuam cadastrados, mas não aparecem no cardápio do WhatsApp nem nas sugestões.</div></div>
   <div class="cat-grid">
     ${data.catalog.length ? data.catalog.map((category) => `<div class="cat">
       <div class="cat-head"><h3>${esc(category.name)}</h3><span class="muted-2" style="font-size:11.5px">${category.items.length} itens</span></div>
       <div class="cat-items">
-        ${category.items.map((item) => `<div class="cat-item">
+        ${category.items.map((item) => `<div class="cat-item ${item.active ? "" : "is-off"}">
           ${thumb(item)}
-          <div><div class="name">${esc(item.name)}</div><div class="desc">${esc(item.description || "")}${item.station ? ` · ${esc(item.station)}` : ""}</div></div>
-          <div class="price">${money(item.price_cents)}</div>
+          <div>
+            <div class="name">${esc(item.name)} ${item.active ? "" : `<span class="badge b-warn">Indisponível</span>`}</div>
+            <div class="desc">${esc(item.description || "")}${item.station ? ` · ${esc(item.station)}` : ""}</div>
+          </div>
+          <div class="cat-side">
+            <div class="price">${money(item.price_cents)}</div>
+            <button class="btn sm ${item.active ? "ghost" : "primary"}" data-action="item-toggle" data-id="${esc(item.id)}" data-active="${item.active ? "1" : "0"}">${item.active ? "Desativar" : "Ativar"}</button>
+          </div>
         </div>`).join("")}
       </div>
     </div>`).join("") : `<div class="card"><div class="empty"><strong>Cardápio vazio</strong>Importe um cardápio do KiCardápio para começar.<div style="margin-top:14px"><button class="btn primary" data-action="kc-open">Importar cardápio</button></div></div></div>`}
@@ -4210,6 +4220,17 @@ document.addEventListener("click", async (event) => {
           request_access: requestAccess,
         }),
         "Tempos da cozinha salvos",
+      );
+      break;
+    }
+
+    case "item-toggle": {
+      const id = target.dataset.id;
+      if (!id) break;
+      const next = target.dataset.active !== "1";
+      await run(
+        () => api(`/api/items/${id}/active`, { active: next }),
+        next ? "Prato ativado" : "Prato desativado",
       );
       break;
     }

@@ -28,6 +28,7 @@ from ..ai.settings import AIError
 from ..analytics import kpis as analytics_kpis
 from ..catalog import assistant as menu_assistant
 from ..catalog import kicardapio
+from ..catalog import manage as catalog_manage
 from ..catalog.assistant import MenuAssistantError
 from ..catalog.kicardapio import CatalogImportError
 from ..customers import payment_methods
@@ -1680,6 +1681,13 @@ class Handler(BaseHTTPRequestHandler):
                     str(body.get("filename") or "imagem"),
                 )
                 self._json(200, {"ok": True, **result})
+                return
+            match = re.fullmatch(r"/api/items/([^/]+)/active", path)
+            if match:
+                result = catalog_manage.set_item_active(
+                    conn, match.group(1), bool(body.get("active"))
+                )
+                self._json(200, {"ok": True, **result, "catalog": _catalog(conn)})
                 return
             if path == "/api/catalog/preview":
                 payload = kicardapio.fetch_menu(str(body.get("url") or ""))
