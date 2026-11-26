@@ -11,4 +11,5 @@ Site institucional estático do anota.aqui, publicado no GitHub Pages.
 Sem build, sem dependências. Abra `index.html` ou publique a pasta como está.
 
 URL publicada: https://anotaaqui.github.io/
-Repositório: https://github.com/anotaaqui/anota.aqui
+Landing page: https://github.com/anotaaqui/anotaaqui.github.io
+Aplicação: https://github.com/anotaaqui/anota.aqui

@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.69] - 2026-11-26
+
+### Alterado
+- Landing page renomeada para `anotaaqui.github.io` e publicada em `https://anotaaqui.github.io/`.
+- Repositório da landing page: `https://github.com/anotaaqui/anotaaqui.github.io`.
+- Conteúdo do site sincronizado com o console e links atualizados.
+
+### Verificação
+- 219 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.68] - 2026-11-26
 
 ### Adicionado

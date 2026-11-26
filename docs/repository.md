@@ -1,6 +1,8 @@
 # Repositório
 
 - **URL:** https://github.com/anotaaqui/anota.aqui
+- **Landing page:** https://github.com/anotaaqui/anotaaqui.github.io
+- **Site publicado:** https://anotaaqui.github.io/
 - **Visibilidade:** privado por enquanto
 - **Branch principal:** `main`
 - **Licença:** MIT (`LICENSE`)
