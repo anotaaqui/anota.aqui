@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.11] - 2026-11-26
+
+### Adicionado
+- Faixa-manifesto na landing page: **“Sem servidor nosso. Sem assinatura. Sem venda de dados.”**, com notas de local-first, MIT e dados não comercializados.
+- Slogan também nos metadados de descrição e Open Graph.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; site sem termos, planos ou demonstração; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.10] - 2026-11-26
 
 ### Adicionado
