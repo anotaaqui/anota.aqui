@@ -720,6 +720,32 @@ button, input, select, textarea { font: inherit; color: inherit; }
   color: var(--warn);
   font-weight: 600;
 }
+.ticket-item-time { grid-column: 2; font-size: 10px; color: var(--muted-2); }
+.ticket-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--muted-2);
+  border-top: 1px solid var(--border);
+  padding-top: 7px;
+}
+.ticket-timeline { border-top: 1px solid var(--border); padding-top: 6px; }
+.ticket-timeline summary { cursor: pointer; font-size: 10.5px; color: var(--muted-2); }
+.ticket-events {
+  display: grid;
+  gap: 3px;
+  margin-top: 6px;
+  max-height: 120px;
+  overflow: auto;
+}
+.ticket-event {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
 .ticket-foot { margin-top: 2px; flex-wrap: wrap; }
 .ticket-foot .row { margin-left: auto; }
 body.kitchen-mode .sidebar,

@@ -712,11 +712,38 @@ function orders(data) {
   </div>`;
 }
 
+function kitchenClock(ts) {
+  return new Date(ts).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function kitchenTiming(order) {
+  const events = (order.events || []).slice().sort((left, right) => left.ts - right.ts);
+  const first = (statuses) => events.find((event) => statuses.includes(event.to_status))?.ts || null;
+  const kitchenStart = first(["paid_confirmed", "dispatched", "in_production"]);
+  const kitchenEnd = first(["ready", "out_for_delivery", "delivered", "picked_up"]);
+  const deliveryStart = first(["out_for_delivery"]);
+  const deliveryEnd = first(["delivered"]);
+  return {
+    events,
+    total: minutesSince(order.created_at),
+    kitchen: kitchenStart && kitchenEnd && kitchenEnd > kitchenStart
+      ? Math.round((kitchenEnd - kitchenStart) / 60_000)
+      : null,
+    delivery: deliveryStart && deliveryEnd && deliveryEnd > deliveryStart
+      ? Math.round((deliveryEnd - deliveryStart) / 60_000)
+      : null,
+  };
+}
+
 function ticket(order, action, tolerance = 25) {
   const elapsed = minutesSince(order.updated_at || order.created_at);
   const late = elapsed > tolerance;
   const tone = late ? "late" : elapsed >= Math.max(5, Math.round(tolerance / 2)) ? "warn" : "good";
   const isNew = order.status === "paid_confirmed";
+  const timing = kitchenTiming(order);
   const primary = action.to === "start-production"
     ? `<button class="btn sm primary" data-action="start-production" data-id="${order.id}">${esc(action.label)}</button>`
     : `<button class="btn sm primary" data-action="transition" data-id="${order.id}" data-to="${action.to}">${esc(action.label)}</button>`;
@@ -731,12 +758,34 @@ function ticket(order, action, tolerance = 25) {
     </div>
     <div class="ticket-customer">${esc(order.customer)} · ${esc(CHANNEL[order.channel] || order.channel)}</div>
     <div class="ticket-items">
-      ${order.items.map((item) => `<div class="ticket-item">
-        <span class="qty">${item.qty}×</span>
-        <span class="name">${esc(item.name)}</span>
-        ${item.notes ? `<span class="ticket-note">${esc(item.notes)}</span>` : ""}
-      </div>`).join("")}
+      ${(order.items || []).map((item) => {
+        const itemMinutes = item.created_at ? minutesSince(item.created_at) : timing.total;
+        return `<div class="ticket-item">
+          <span class="qty">${item.qty}×</span>
+          <span class="name">${esc(item.name)}</span>
+          ${item.notes ? `<span class="ticket-note">${esc(item.notes)}</span>` : ""}
+          <span class="ticket-item-time">item há ${itemMinutes} min${timing.delivery != null ? ` · entrega ${timing.delivery} min` : ""}</span>
+        </div>`;
+      }).join("")}
     </div>
+    <div class="ticket-times">
+      <span>Pedido ${kitchenClock(order.created_at)} · ${timing.total} min</span>
+      ${timing.kitchen != null ? `<span>Cozinha ${timing.kitchen} min</span>` : ""}
+      ${timing.delivery != null ? `<span>Entrega ${timing.delivery} min</span>` : ""}
+    </div>
+    <details class="ticket-timeline">
+      <summary>Tempos dos eventos</summary>
+      <div class="ticket-events">
+        ${timing.events.length ? timing.events.map((event, index) => {
+          const previous = index ? timing.events[index - 1].ts : null;
+          const delta = previous ? Math.round((event.ts - previous) / 60_000) : null;
+          const label = event.meta?.adjustment === "discount"
+            ? "Desconto"
+            : (STATUS[event.to_status]?.[0] || event.to_status);
+          return `<div class="ticket-event"><span>${esc(label)}</span><span>${kitchenClock(event.ts)}${delta != null ? ` · +${delta} min` : ""}</span></div>`;
+        }).join("") : `<div class="ticket-event"><span>Sem eventos.</span><span></span></div>`}
+      </div>
+    </details>
     <div class="ticket-foot">
       <span class="total">${money(order.total_cents)}</span>
       <div class="row">${pickup}${primary}<button class="btn sm ghost" data-action="open-order" data-id="${order.id}">Ver</button></div>

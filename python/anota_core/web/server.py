@@ -147,7 +147,7 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
         items = [
             dict(item)
             for item in conn.execute(
-                "SELECT name_snapshot AS name, qty, unit_price_cents, notes, station_id FROM order_items WHERE order_id = ?",
+                "SELECT name_snapshot AS name, qty, unit_price_cents, notes, station_id, created_at FROM order_items WHERE order_id = ?",
                 (row["id"],),
             )
         ]

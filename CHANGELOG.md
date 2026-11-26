@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.30] - 2026-11-26
+
+### Adicionado
+- Cartão da cozinha mostra o tempo total do pedido, o tempo de cozinha e o tempo de entrega.
+- Cada item mostra há quanto tempo entrou no pedido e o tempo de entrega quando disponível.
+- Linha do tempo expansível com cada evento, horário e intervalo desde o evento anterior.
+
+### Verificação
+- 151 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.29] - 2026-11-26
 
 ### Adicionado
