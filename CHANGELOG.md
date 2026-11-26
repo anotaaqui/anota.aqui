@@ -5,6 +5,21 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.19] - 2026-11-26
+
+### Adicionado
+- **Leitura da conversa aberta do WhatsApp Web** pela extensão 0.1.1, com envio para `POST /api/whatsapp/ingest` no console local.
+- Tabela `whatsapp_messages` e triagem por regras: pedido, pagamento, dúvida, reclamação, saudação e outro, com sentimento, confiança, resumo e fila de atenção.
+- Aba **Conversas** em Mensagens, com histórico da conversa, badges de classificação e contador de atenção.
+- Migração 011.
+
+### Alterado
+- Cardápio importado do Toca do Sabor com imagens no console e na prévia.
+- Identidade da landing no sidebar, Ajustes, favicon e página de acompanhamento.
+
+### Verificação
+- 82 testes Python, 48 TypeScript, schema 11; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.18] - 2026-11-26
 
 ### Adicionado

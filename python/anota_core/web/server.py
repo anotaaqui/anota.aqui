@@ -23,6 +23,7 @@ from ..alerts import mark_all_read, mark_read, remove as remove_alert, unread_co
 from ..catalog import kicardapio
 from ..catalog.kicardapio import CatalogImportError
 from ..db import migrate, open_db, transaction
+from ..whatsapp import inbound as whatsapp_inbound
 from ..expenses import csv_import as expense_import
 from ..expenses import repo as expenses
 from ..expenses.classify import ExpenseError
@@ -330,6 +331,7 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
             "charges": charges,
         },
         "mp": mp_panel.stats(conn, days=30),
+        "whatsapp": whatsapp_inbound.overview(conn),
         "expenses": {
             "month_count": expense_window["n"],
             "month_cents": expense_window["total"],
@@ -856,8 +858,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.path.startswith("/api/whatsapp"):
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        if self.path.startswith("/api/whatsapp"):
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
 
     def _file(self, name: str, content_type: str) -> None:
         path = HERE / name
@@ -1041,6 +1056,11 @@ class Handler(BaseHTTPRequestHandler):
                 payload = kicardapio.fetch_menu(str(body.get("url") or ""))
                 result = kicardapio.import_menu(conn, payload, str(body.get("mode") or "merge"))
                 self._json(200, {"ok": True, "result": result, "catalog": _catalog(conn)})
+                return
+            if path == "/api/whatsapp/ingest":
+                with transaction(conn):
+                    result = whatsapp_inbound.ingest(conn, body)
+                self._json(200, {"ok": True, **result})
                 return
             if path == "/api/expense-categories":
                 expenses.create_category(conn, str(body.get("name") or ""))

@@ -126,7 +126,7 @@ const VIEW_META = {
   overview: ["Visão geral", "Pedidos, pagamentos e mensagens em um só lugar."],
   orders: ["Pedidos", "Acompanhe e avance cada pedido."],
   kitchen: ["Cozinha", "Produção em tempo real, por etapa."],
-  messages: ["Mensagens", "O sistema prepara; o envio é manual no WhatsApp."],
+  messages: ["Mensagens", "Leitura, triagem e caixa de saída do WhatsApp."],
   menu: ["Cardápio", "Categorias, itens e setores de produção."],
   payments: ["Pagamentos", "Manual com declaração do administrador ou Mercado Pago."],
   mp: ["Mercado Pago", "Transações Pix da conta, independentes dos pedidos."],
@@ -185,6 +185,8 @@ const state = {
   view: location.hash.replace("#/", "") || "overview",
   filter: "all",
   msgTab: "all",
+  msgMode: null,
+  msgThread: null,
   selected: null,
   lastLoaded: 0,
   error: null,
@@ -425,6 +427,10 @@ function kitchen(data) {
 }
 
 function messages(data) {
+  const wa = data.whatsapp || { threads: [], stats: {} };
+  const mode = state.msgMode || (wa.threads.length ? "inbox" : "outbox");
+  if (mode === "inbox") return whatsappInbox(data, wa);
+
   const counts = {};
   data.outbox.forEach((message) => {
     if (message.status === "queued" || message.status === "blocked") {
@@ -435,6 +441,7 @@ function messages(data) {
 
   return `
   <div class="page-head"><div><h2>Mensagens</h2><p>${data.metrics.unanswered} não respondida(s) em ${data.themes.length} temas.</p></div></div>
+  ${waTabs(wa, "outbox")}
   <div class="note"><span>${icon("messages", 18)}</span><div>O sistema prepara e copia a mensagem. O envio acontece no WhatsApp, por você. Nada é enviado automaticamente.</div></div>
   <div class="tabs">
     <button class="chip ${state.msgTab === "all" ? "active" : ""}" data-action="msg-tab" data-tab="all">Todas</button>
@@ -461,6 +468,80 @@ function messages(data) {
       </div>`;
     }).join("") : `<div class="card"><div class="empty"><strong>Nenhuma mensagem neste tema</strong>A fila está limpa.</div></div>`}
   </div>`;
+}
+
+function kindBadge(kind, label) {
+  const labels = {
+    order: "Pedido",
+    payment: "Pagamento",
+    question: "Dúvida",
+    complaint: "Reclamação",
+    greeting: "Saudação",
+    other: "Outro",
+  };
+  const tones = { payment: "b-ok", order: "b-info", complaint: "b-bad" };
+  return `<span class="badge ${tones[kind] || "b-muted"}">${esc(label || labels[kind] || kind || "—")}</span>`;
+}
+
+function waTabs(wa, active) {
+  const threads = (wa.threads || []).length;
+  const outbox = (state.data?.outbox || []).length;
+  return `<div class="mp-tabs" role="tablist" aria-label="Mensagens">
+    <button class="tab ${active === "inbox" ? "active" : ""}" data-action="wa-mode" data-mode="inbox">Conversas${threads ? `<span class="tab-badge">${threads}</span>` : ""}</button>
+    <button class="tab ${active === "outbox" ? "active" : ""}" data-action="wa-mode" data-mode="outbox">Caixa de saída${outbox ? `<span class="tab-badge">${outbox}</span>` : ""}</button>
+  </div>`;
+}
+
+function whatsappInbox(data, wa) {
+  const threads = wa.threads || [];
+  const stats = wa.stats || {};
+  const byKind = stats.by_kind || {};
+  const selected = threads.find((thread) => thread.id === state.msgThread) || threads[0];
+  const chips = [
+    ["order", "Pedidos"],
+    ["payment", "Pagamentos"],
+    ["question", "Dúvidas"],
+    ["complaint", "Reclamações"],
+  ].map(([kind, label]) => `<span class="chip">${kindBadge(kind)} ${byKind[kind] || 0}</span>`).join("");
+
+  return `
+  <div class="page-head">
+    <div><h2>Mensagens</h2><p>Conversas lidas do WhatsApp Web e triagem automática.</p></div>
+    <div class="hint muted-2">${stats.inbound || 0} recebidas · ${stats.attention || 0} para olhar</div>
+  </div>
+  ${waTabs(wa, "inbox")}
+  <div class="note"><span>${icon("info", 18)}</span><div>A extensão lê apenas a conversa aberta no WhatsApp Web. O conteúdo fica neste computador; a classificação é uma triagem automática por regras.</div></div>
+  ${threads.length ? `
+    <div class="chips" style="margin-bottom:14px">${chips}</div>
+    <div class="inbox-grid">
+      <div class="conv-list">
+        ${threads.map((thread) => `
+          <button class="conv-item ${selected && selected.id === thread.id ? "active" : ""}" data-action="wa-thread" data-id="${esc(thread.id)}">
+            <span class="conv-top">
+              <strong>${esc(thread.customer)}</strong>
+              ${thread.attention ? `<span class="wa-attention" title="Precisa de atenção"></span>` : ""}
+              <time>${relative(thread.last_at)}</time>
+            </span>
+            <span class="conv-last">${esc(thread.last_body || "")}</span>
+            <span class="conv-bottom">${kindBadge(thread.last_kind)} <span class="muted-2">${thread.count} mensagem(ns)</span></span>
+          </button>`).join("")}
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>${esc(selected?.customer || "")}</h3><span class="hint">${esc(selected?.phone || "")}</span></div>
+        <div class="wa-messages">
+          ${(selected?.messages || []).map((message) => `
+            <div class="wa-msg ${message.direction === "out" ? "out" : "in"} ${message.needs_attention ? "attention" : ""}">
+              <header>
+                <span>${esc(message.author || (message.direction === "out" ? "atendente" : selected.customer))}</span>
+                <time>${relative(message.sent_at)}</time>
+              </header>
+              <p>${esc(message.body)}</p>
+              <div class="wa-kind">${kindBadge(message.kind, message.kind_label)}<span class="muted-2">triagem ${Math.round((message.confidence || 0) * 100)}%</span></div>
+            </div>`).join("") || `<div class="wa-empty">Sem mensagens nesta conversa.</div>`}
+        </div>
+      </div>
+    </div>`
+    : `<div class="card"><div class="wa-empty"><strong>Nenhuma conversa lida</strong>Abra uma conversa no WhatsApp Web. A extensão envia as mensagens visíveis para este console.</div></div>`}`;
 }
 
 function menu(data) {
@@ -1722,6 +1803,17 @@ document.addEventListener("click", async (event) => {
 
     case "msg-tab":
       state.msgTab = target.dataset.tab;
+      render();
+      break;
+
+    case "wa-mode":
+      state.msgMode = target.dataset.mode === "outbox" ? "outbox" : "inbox";
+      render();
+      break;
+
+    case "wa-thread":
+      state.msgThread = target.dataset.id;
+      state.msgMode = "inbox";
       render();
       break;
 

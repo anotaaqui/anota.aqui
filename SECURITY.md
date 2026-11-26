@@ -18,7 +18,7 @@ Inclua: versão, sistema, passos de reprodução, impacto e, se houver, prova de
 2. **Agente não move dinheiro**: `paid_confirmed`, `canceled` e `refunded` exigem ator humano.
 3. **Preço calculado no core**, nunca pelo modelo.
 4. **Sem screenshot** e sem `eval` exposto por padrão.
-5. **Permissões mínimas** na extensão: apenas `https://web.whatsapp.com/*` no MVP.
+5. **Permissões mínimas** na extensão: `https://web.whatsapp.com/*` e o loopback do console (`http://127.0.0.1:8790/*`) no MVP.
 
 ## Fora de escopo conhecido
 

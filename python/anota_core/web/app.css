@@ -616,6 +616,58 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .msg-meta { font-size: 11.5px; color: var(--muted-2); margin-left: auto; }
 .msg-body { font-size: 13px; line-height: 1.5; color: var(--text); white-space: pre-wrap; }
 .msg-actions { display: flex; gap: 7px; flex-wrap: wrap; }
+
+/* ── conversas lidas do WhatsApp ─────────────────────────────────────── */
+.inbox-grid { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .inbox-grid { grid-template-columns: 1fr; } }
+.conv-list { display: grid; gap: 8px; }
+.conv-item {
+  display: grid; gap: 4px; width: 100%;
+  padding: 10px 12px;
+  text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+}
+.conv-item:hover { border-color: var(--border-strong); }
+.conv-item.active {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.conv-top { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.conv-top time { margin-left: auto; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; }
+.conv-last { font-size: 11.5px; color: var(--muted-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-bottom { display: flex; align-items: center; gap: 8px; font-size: 10.5px; }
+.wa-attention {
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--warn);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 15%, transparent);
+}
+.wa-messages { display: grid; gap: 8px; padding: 16px; max-height: 620px; overflow-y: auto; }
+.wa-msg {
+  max-width: 78%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wa-msg.out {
+  margin-left: auto;
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
+}
+.wa-msg.attention { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+.wa-msg header {
+  display: flex; justify-content: space-between; gap: 10px;
+  margin-bottom: 3px;
+  font-size: 10px; letter-spacing: .06em; text-transform: uppercase;
+  color: var(--muted-2);
+}
+.wa-msg p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wa-kind { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 10px; }
+.wa-kind .badge { font-size: 9px; padding: 1px 6px; }
+.wa-empty { padding: 44px 22px; text-align: center; color: var(--muted-2); font-size: 13px; }
+.wa-empty strong { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
 .note { display: flex; gap: 9px; padding: 11px 13px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--info) 30%, var(--border)); background: color-mix(in srgb, var(--info) 8%, transparent); font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
 .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 

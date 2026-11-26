@@ -26,6 +26,8 @@
 - [x] Importação do extrato Dinheiro em conta (CSV) e lançamento manual
 - [x] Separação pessoa jurídica/física e categoria obrigatória para CNPJ
 - [x] Importação de cardápio do KiCardápio (mesclar, substituir, duplicar) com imagens
+- [x] Leitura da conversa aberta do WhatsApp Web com triagem por regras no console
+- [ ] Classificação por LLM sobre as mensagens lidas
 - [ ] Geração automática do relatório de gastos via API
 - [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos, Gastos)
 - [x] Temas de interface (paleta, textura e tipografia)

@@ -41,7 +41,7 @@ EXPECTED_PERMISSIONS = {
     "clipboardWrite",
     "nativeMessaging",
 }
-EXPECTED_HOSTS = ["https://web.whatsapp.com/*"]
+EXPECTED_HOSTS = ["https://web.whatsapp.com/*", "http://127.0.0.1:8790/*"]
 FORBIDDEN_PERMISSIONS = {
     "cookies",
     "debugger",
@@ -133,7 +133,7 @@ def check_manifest() -> None:
     if hosts != EXPECTED_HOSTS:
         fail(f"host_permissions divergentes: {hosts}")
     else:
-        ok(f"host único: {hosts[0]}")
+        ok(f"hosts permitidos: {hosts}")
 
     leaked = permissions & FORBIDDEN_PERMISSIONS
     if leaked:
