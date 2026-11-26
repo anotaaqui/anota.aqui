@@ -11,3 +11,4 @@ Site institucional estático do anota.aqui, publicado no GitHub Pages.
 Sem build, sem dependências. Abra `index.html` ou publique a pasta como está.
 
 URL publicada: https://zionfm.github.io/
+Repositório: https://github.com/zionfm/anota.aqui

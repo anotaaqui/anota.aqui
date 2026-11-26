@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.36] - 2026-11-26
+
+### Ajustado
+- Link **GitHub** explícito para `https://github.com/zionfm/anota.aqui` no console, no rodapé do site e nos READMEs.
+- O repositório usa o nome aceito **anota.aqui**; o remote local já aponta para ele.
+
+### Verificação
+- 156 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.35] - 2026-11-26
 
 ### Ajustado

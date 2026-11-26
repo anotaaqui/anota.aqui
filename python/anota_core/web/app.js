@@ -2290,6 +2290,7 @@ function settings(data) {
       <span><b>${esc(data.console?.label || `v${data.version}`)}</b></span>
       <span>licença MIT</span>
       <a href="https://zionfm.github.io/" target="_blank" rel="noreferrer">Site</a>
+      <a href="https://github.com/zionfm/anota.aqui" target="_blank" rel="noreferrer">GitHub</a>
       <a href="https://zionfm.github.io/licenca.html" target="_blank" rel="noreferrer">Licença</a>
       <a href="https://zionfm.github.io/privacidade.html" target="_blank" rel="noreferrer">Privacidade</a>
     </div>

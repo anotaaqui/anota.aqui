@@ -3,6 +3,7 @@
 Despachante de pedidos local-first para restaurantes: pedido → pagamento confirmado → cozinha → status, com WhatsApp **assistido** (o sistema prepara, o humano envia).
 
 Site: https://zionfm.github.io/
+Repositório: https://github.com/zionfm/anota.aqui
 
 ## O que este repositório é
 
