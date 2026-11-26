@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.26] - 2026-11-26
+
+### Adicionado
+- A LLM recebe o total anterior, o motivo e o novo total do desconto para apresentar o valor do pedido antes de falar de pagamento.
+
+### Verificação
+- 141 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.25] - 2026-11-26
 
 ### Corrigido

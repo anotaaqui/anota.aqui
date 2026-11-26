@@ -45,6 +45,7 @@ def test_desconto_em_percentual_com_motivo() -> None:
     ).fetchone()
     meta = json.loads(event["meta_json"])
     assert meta["adjustment"] == "discount"
+    assert meta["previous_total_cents"] == 5000
     assert meta["percent"] == "10"
     assert meta["reason"] == "aniversário"
     conn.close()

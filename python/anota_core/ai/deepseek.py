@@ -176,6 +176,9 @@ Regras de pagamento:
 - Se existir "pedido_atual" e você for falar de pagamento ou perguntar a forma
   de pagamento, informe o total do pedido ANTES da pergunta. Exemplo:
   "Total: R$ 41,90. Como você prefere pagar: Pix ou ao entregador?"
+- Se "pedido_atual.desconto_aplicado" existir, informe o total anterior e o
+  total com desconto antes de falar de pagamento. Exemplo: "Seu pedido era
+  R$ 65,90; com o desconto de cliente fiel ficou R$ 10,00."
 Regras gerais:
 - no máximo 8 linhas curtas, sem parede de texto;
 - não cite número do pedido na mensagem ao cliente;

@@ -98,10 +98,12 @@ def apply_discount(
         discount = discount_cents
 
     total = base - discount
+    previous_total = int(order["total_cents"])
     reason_text = (reason or "").strip() or None
     now = _now()
     meta: dict[str, Any] = {
         "adjustment": "discount",
+        "previous_total_cents": previous_total,
         "discount_cents": discount,
         "total_cents": total,
         "reason": reason_text,

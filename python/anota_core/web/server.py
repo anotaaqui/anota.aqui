@@ -332,8 +332,36 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
            FROM order_items WHERE order_id = ? ORDER BY created_at""",
         (row["id"],),
     ).fetchall()
+    discount = None
+    for event in conn.execute(
+        """SELECT meta_json FROM order_events
+           WHERE order_id = ? AND meta_json IS NOT NULL
+           ORDER BY ts DESC""",
+        (row["id"],),
+    ):
+        try:
+            meta = json.loads(event["meta_json"])
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if meta.get("adjustment") == "discount":
+            discount = meta
+            break
     return {
         "status": row["status"],
+        "desconto_aplicado": (
+            {
+                "total_anterior": (
+                    cents_to_brl(int(discount["previous_total_cents"]))
+                    if discount.get("previous_total_cents") is not None
+                    else None
+                ),
+                "total_atual": cents_to_brl(row["total_cents"]),
+                "motivo": discount.get("reason"),
+                "percent": discount.get("percent"),
+            }
+            if discount
+            else None
+        ),
         "itens": [
             {
                 "nome": item["name_snapshot"],
