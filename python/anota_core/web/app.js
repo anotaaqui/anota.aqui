@@ -137,6 +137,8 @@ const FILTERS = [
   { id: "production", label: "Em preparo" },
   { id: "ready", label: "Prontos" },
   { id: "delivery", label: "Em entrega" },
+  { id: "receivable", label: "A receber" },
+  { id: "faturado", label: "Fatura" },
   { id: "done", label: "Finalizados" },
 ];
 
@@ -533,6 +535,7 @@ function overview(data) {
     ${kpi("Pedidos hoje", count(m.today_orders), `Faturamento ${money(m.today_revenue_cents)}`, "orders")}
     ${kpi("Em preparo", count(m.in_production), "Na cozinha agora", "kitchen")}
     ${kpi("Aguardando pagamento", count(m.awaiting_payment), `${money(m.awaiting_value_cents)} pendentes`, "money")}
+    ${kpi("A receber", count(m.receivable), `${money(m.receivable_cents)} na entrega`, "money")}
     ${kpi("Fila de mensagens", count(m.unanswered), m.oldest_unanswered_at ? `Mais antiga ${relative(m.oldest_unanswered_at)}` : "Tudo em dia", "inbox")}
   </div>
 
@@ -588,6 +591,18 @@ function filterOrders(orders, filter) {
     case "open": return orders.filter((o) => !["delivered", "picked_up", "canceled", "refunded"].includes(o.status));
     case "production": return orders.filter((o) => ["dispatched", "in_production"].includes(o.status));
     case "delivery": return orders.filter((o) => o.status === "out_for_delivery");
+    case "receivable": return orders.filter((o) => (
+      o.receivable === true
+      || (o.payment_status === "pending"
+        && ["cash", "card"].includes(o.payment_method)
+        && ["in_production", "ready", "out_for_delivery"].includes(o.status))
+    ));
+    case "faturado": return orders.filter((o) => (
+      o.faturado === true
+      || (o.payment_status === "confirmed"
+        && ["cash", "card"].includes(o.payment_method)
+        && ["delivered", "picked_up"].includes(o.status))
+    ));
     case "done": return orders.filter((o) => ["delivered", "picked_up", "canceled", "refunded"].includes(o.status));
     case "all": return orders;
     default: return orders.filter((o) => o.status === filter);
@@ -596,11 +611,21 @@ function filterOrders(orders, filter) {
 
 function orders(data) {
   const list = filterOrders(data.orders, state.filter);
+  const receivable = filterOrders(data.orders, "receivable");
+  const receivableTotal = receivable.reduce((sum, order) => sum + order.total_cents, 0);
+  const invoiced = filterOrders(data.orders, "faturado");
+  const invoicedTotal = invoiced.reduce((sum, order) => sum + order.total_cents, 0);
+  const summary = state.filter === "receivable"
+    ? ` · ${money(receivableTotal)} a receber`
+    : state.filter === "faturado"
+      ? ` · ${money(invoicedTotal)} faturado`
+      : "";
   return `
-  <div class="page-head"><div><h2>Pedidos</h2><p>${list.length} de ${data.orders.length} pedidos</p></div></div>
+  <div class="page-head"><div><h2>Pedidos</h2><p>${list.length} de ${data.orders.length} pedidos${summary}</p></div></div>
   <div class="toolbar">
     ${FILTERS.map((filter) => `<button class="chip ${state.filter === filter.id ? "active" : ""}" data-action="filter" data-filter="${filter.id}">${filter.label}</button>`).join("")}
   </div>
+  ${state.filter === "receivable" ? `<div class="note"><span>${icon("info", 18)}</span><div>A baixa da fatura é automática quando a cozinha ou o atendente marcar o pedido como <strong>entregue</strong>.</div></div>` : ""}
   <div class="card">
     <table class="table">
       <thead><tr><th>Pedido</th><th>Cliente</th><th>Canal</th><th>Itens</th><th>Total</th><th>Status</th><th>Tempo</th></tr></thead>
@@ -2044,7 +2069,20 @@ function renderDrawer() {
     return `<button class="btn ${danger ? "danger" : ""}" data-action="transition" data-id="${order.id}" data-to="${action.to}">${ACTION[action.to] || action.to}</button>`;
   }).join("");
 
-  const paymentLabel = { pending: "Pendente", confirmed: "Confirmado", refunded: "Estornado" }[order.payment_status] || order.payment_status;
+  const invoiced =
+    order.faturado === true
+    || (order.payment_status === "confirmed"
+      && ["cash", "card"].includes(order.payment_method)
+      && ["delivered", "picked_up"].includes(order.status));
+  const deliveryPending =
+    order.payment_status === "pending"
+    && ["cash", "card"].includes(order.payment_method)
+    && !["draft", "quoted", "awaiting_payment"].includes(order.status);
+  const paymentLabel = invoiced
+    ? "Fatura paga"
+    : deliveryPending
+      ? "Fatura na entrega"
+      : ({ pending: "Pendente", confirmed: "Confirmado", refunded: "Estornado" }[order.payment_status] || order.payment_status);
   const notices = state.data.outbox.filter((message) => message.order_id === order.id);
 
   drawer.innerHTML = `

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 import time
+import unicodedata
 from typing import Any
 
 from ..ai import orders as ai_orders
@@ -19,6 +20,27 @@ from ..whatsapp import contacts
 from .repo import create_order, transition_order
 
 EDITABLE_STATUSES = ("draft", "quoted", "awaiting_payment")
+TERMINAL_STATUSES = ("delivered", "picked_up", "canceled", "refunded")
+ORDER_HINTS = (
+    "pedido",
+    "quero",
+    "gostaria",
+    "marmita",
+    "prato",
+    "bebida",
+    "coca",
+    "combo",
+    "cardapio",
+    "menu",
+    "entregador",
+    "pix",
+    "frango",
+    "porcao",
+    "sobremesa",
+    "lanche",
+    "retirada",
+    "entrega",
+)
 
 
 class OrderAIError(RuntimeError):
@@ -241,6 +263,57 @@ def commit(conn: sqlite3.Connection, thread_id: str, payload: dict[str, Any]) ->
         "total_cents": order["total_cents"],
         "updated": False,
     }
+
+
+def auto_create(conn: sqlite3.Connection, thread_id: str, texts: list[str]) -> dict[str, Any] | None:
+    """Cria ou atualiza o pedido aberto a partir de uma mensagem de pedido.
+
+    Só roda quando há mensagem nova, a LLM está configurada e o cliente não tem
+    pedido em produção/entrega. Não confirma pagamento nem envia mensagem.
+    """
+    if not ai_settings.ready(conn):
+        return None
+    customer = _customer(conn, thread_id)
+    active = conn.execute(
+        """SELECT id, number, status FROM orders
+           WHERE customer_id = ? AND status NOT IN ('delivered','picked_up','canceled','refunded')
+           ORDER BY created_at DESC LIMIT 1""",
+        (customer["id"],),
+    ).fetchone()
+    if active is not None and active["status"] not in EDITABLE_STATUSES:
+        return None
+
+    normalized = " ".join(
+        unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode().lower()
+        for text in texts
+    )
+    if not any(hint in normalized for hint in ORDER_HINTS):
+        return None
+
+    proposal = detect(conn, thread_id)
+    if proposal.get("intent") not in ("new_order", "repeat_order", "order_update"):
+        return None
+    if not proposal.get("items"):
+        return None
+
+    editable = active is not None and active["status"] in EDITABLE_STATUSES
+    payload = {
+        "intent": "order_update" if editable else "new_order",
+        "reference_order": active["number"] if editable else None,
+        "items": [
+            {
+                "id": item["item_id"],
+                "qty": item["qty"],
+                "notes": item.get("notes"),
+            }
+            for item in proposal["items"]
+        ],
+        "notes": proposal.get("notes"),
+        "delivery_fee_cents": int(proposal.get("delivery_fee_cents") or 0),
+        "discount_cents": int(proposal.get("discount_cents") or 0),
+    }
+    result = commit(conn, thread_id, payload)
+    return {**result, "auto": True}
 
 
 def _reference_order(recent: list[dict[str, Any]], number: Any) -> dict[str, Any] | None:

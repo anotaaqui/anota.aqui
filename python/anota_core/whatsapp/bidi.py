@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - ambiente sem a dependência
     websocket = None
 
 from ..db import open_db, transaction
+from ..orders import ai as orders_ai
 from ..orders import payment_intent
 from . import composer, inbound
 
@@ -284,6 +285,21 @@ def run_forever(db_path: str | Path) -> None:
                                     for message in payload.get("messages", [])
                                     if message.get("direction") == "out"
                                 ]
+                                if result.get("stored"):
+                                    try:
+                                        created = orders_ai.auto_create(
+                                            conn, result["thread"]["id"], texts
+                                        )
+                                        if created:
+                                            print(
+                                                f"[whatsapp] pedido #{created['number']} criado/atualizado automaticamente",
+                                                flush=True,
+                                            )
+                                    except Exception as auto_error:  # noqa: BLE001
+                                        print(
+                                            f"[whatsapp] pedido automático: {str(auto_error)[:160]}",
+                                            flush=True,
+                                        )
                                 moved = payment_intent.apply(
                                     conn, result["thread"]["id"], texts, outbound
                                 )

@@ -4,6 +4,7 @@ from anota_core.ai import orders as ai_orders
 from anota_core.ai import settings as ai_settings
 from anota_core.db import make_test_db
 from anota_core.orders import ai as orders_ai
+from anota_core.orders.repo import get_order
 from anota_core.whatsapp import contacts
 
 
@@ -89,6 +90,98 @@ def test_commit_ignora_item_fora_do_cardapio() -> None:
         assert "sem itens" in str(error)
     else:
         raise AssertionError("deveria recusar item fora do cardápio")
+    conn.close()
+
+
+def test_auto_create_cria_pedido_quando_nao_existe(monkeypatch) -> None:
+    conn = make_test_db()
+    seed(conn)
+    enable_ai(conn)
+    monkeypatch.setattr(
+        orders_ai,
+        "detect",
+        lambda *args, **kwargs: {
+            "intent": "new_order",
+            "items": [{"item_id": "it_frango", "qty": 2, "notes": "sem cebola"}],
+            "notes": None,
+            "delivery_fee_cents": 0,
+            "discount_cents": 0,
+            "reference_order": None,
+        },
+    )
+    created = orders_ai.auto_create(conn, "thr_1", ["quero duas marmitas de frango"])
+    assert created is not None
+    assert created["auto"] is True
+    order = get_order(conn, created["order_id"])
+    assert order["status"] == "awaiting_payment"
+    assert order["subtotal_cents"] == 4400
+    conn.close()
+
+
+def test_auto_create_atualiza_pedido_editavel_sem_duplicar(monkeypatch) -> None:
+    conn = make_test_db()
+    seed(conn)
+    enable_ai(conn)
+    monkeypatch.setattr(
+        orders_ai,
+        "detect",
+        lambda *args, **kwargs: {
+            "intent": "new_order",
+            "items": [{"item_id": "it_frango", "qty": 1, "notes": None}],
+            "notes": None,
+            "delivery_fee_cents": 0,
+            "discount_cents": 0,
+            "reference_order": None,
+        },
+    )
+    first = orders_ai.auto_create(conn, "thr_1", ["quero frango"])
+    assert first is not None
+    monkeypatch.setattr(
+        orders_ai,
+        "detect",
+        lambda *args, **kwargs: {
+            "intent": "new_order",
+            "items": [{"item_id": "it_costela", "qty": 2, "notes": "bem passada"}],
+            "notes": "Retirada",
+            "delivery_fee_cents": 0,
+            "discount_cents": 0,
+            "reference_order": None,
+        },
+    )
+    second = orders_ai.auto_create(conn, "thr_1", ["quero costela"])
+    assert second is not None
+    assert conn.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"] == 1
+    order = get_order(conn, first["order_id"])
+    assert order["subtotal_cents"] == 5600
+    items = conn.execute("SELECT name_snapshot, qty FROM order_items WHERE order_id = ?", (order["id"],)).fetchall()
+    assert [(row["name_snapshot"], row["qty"]) for row in items] == [("Costela", 2)]
+    conn.close()
+
+
+def test_auto_create_nao_mexe_em_pedido_em_producao(monkeypatch) -> None:
+    conn = make_test_db()
+    seed(conn)
+    enable_ai(conn)
+    created = orders_ai.commit(
+        conn,
+        "thr_1",
+        {"intent": "new_order", "items": [{"id": "it_frango", "qty": 1}]},
+    )
+    conn.execute("UPDATE orders SET status = 'in_production' WHERE id = ?", (created["order_id"],))
+    conn.commit()
+    monkeypatch.setattr(orders_ai, "detect", lambda *args, **kwargs: {"intent": "new_order", "items": []})
+    assert orders_ai.auto_create(conn, "thr_1", ["quero outro pedido"]) is None
+    conn.close()
+
+
+def test_auto_create_ignora_conversa_comum(monkeypatch) -> None:
+    conn = make_test_db()
+    seed(conn)
+    enable_ai(conn)
+    called = {"n": 0}
+    monkeypatch.setattr(orders_ai, "detect", lambda *args, **kwargs: called.__setitem__("n", called["n"] + 1))
+    assert orders_ai.auto_create(conn, "thr_1", ["bom dia, tudo bem?"]) is None
+    assert called["n"] == 0
     conn.close()
 
 

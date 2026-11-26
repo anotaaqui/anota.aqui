@@ -5,6 +5,22 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.24] - 2026-11-26
+
+### Corrigido
+- **Fatura pendente não entra mais no faturamento** nem no ticket médio. Só pagamento confirmado conta como receita.
+- Pedido com pagamento na entrega aparece em **A receber** com o valor pendente, não como entregue ou pago.
+- Entrega/retirada confirmada baixa a fatura automaticamente; antes disso o pagamento continua pendente.
+
+### Adicionado
+- Criação/atualização automática do pedido a partir da conversa quando há mensagem nova e nenhum pedido ativo.
+- Aba **A receber** em Pedidos, com total pendente e baixa automática ao marcar como entregue. Sem botão manual de receber.
+- Aba **Fatura** para pedidos entregues/retirados com dinheiro ou cartão já baixados.
+- Pix e confirmação manual entram na cozinha automaticamente; pagamento na entrega entra como fatura e só é confirmado ao marcar entregue.
+
+### Verificação
+- 127 testes Python, 41 TypeScript, schema 12; invariantes e varredura de credenciais verdes.
+
 ## [0.2.0-dev.23] - 2026-11-26
 
 ### Adicionado

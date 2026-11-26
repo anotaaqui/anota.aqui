@@ -184,7 +184,7 @@ def test_poll_aprovado_confirma_pedido() -> None:
 
     assert result["status"] == "approved"
     updated = get_order(conn, order["id"])
-    assert updated["status"] == "paid_confirmed"
+    assert updated["status"] == "in_production"
     assert updated["payment_status"] == "confirmed"
 
     event = conn.execute(

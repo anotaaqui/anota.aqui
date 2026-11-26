@@ -214,6 +214,24 @@ def confirm_payment(
     updated = get_order(conn, order_id)
     if updated is None:
         raise RuntimeError("pedido não encontrado após pagamento")
+    if updated["status"] == "paid_confirmed":
+        # Pago (Pix, dinheiro ou cartão ao entregador) entra na cozinha na hora.
+        transition_order(
+            conn,
+            order_id,
+            "dispatched",
+            actor=actor,  # type: ignore[arg-type]
+            actor_ref=actor_ref,
+            run_id=run_id,
+        )
+        updated = transition_order(
+            conn,
+            order_id,
+            "in_production",
+            actor=actor,  # type: ignore[arg-type]
+            actor_ref=actor_ref,
+            run_id=run_id,
+        )
     return updated
 
 

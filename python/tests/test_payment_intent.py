@@ -1,6 +1,8 @@
+import pytest
 import time
 
 from anota_core.db import make_test_db
+from anota_core.orders import delivery as delivery_module
 from anota_core.orders import payment_intent
 from anota_core.orders.repo import create_order, get_order, transition_order
 
@@ -73,7 +75,31 @@ def test_entregador_com_tudo_bem_inicia_producao() -> None:
     updated = get_order(conn, order["id"])
     assert updated["status"] == "in_production"
     assert updated["payment_method"] == "cash"
-    assert updated["payment_status"] == "confirmed"
+    assert updated["payment_status"] == "pending"
+    conn.close()
+
+
+def test_fatura_so_confirma_na_entrega() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    payment_intent.apply(conn, "thr_pay", ["tudo bem"], ["pode pagar ao entregador"])
+    before = get_order(conn, order["id"])
+    assert before["status"] == "in_production"
+    assert before["payment_status"] == "pending"
+
+    with pytest.raises(delivery_module.DeliveryPaymentError):
+        delivery_module.settle(conn, order["id"])
+
+    transition_order(conn, order["id"], "ready")
+    transition_order(conn, order["id"], "out_for_delivery")
+    with pytest.raises(delivery_module.DeliveryPaymentError):
+        delivery_module.settle(conn, order["id"])
+
+    transition_order(conn, order["id"], "delivered")
+    after = delivery_module.settle(conn, order["id"])
+    assert after["payment_status"] == "confirmed"
+    payments = conn.execute("SELECT method, amount_cents, status FROM payments WHERE order_id = ?", (order["id"],)).fetchall()
+    assert [(row["method"], row["amount_cents"], row["status"]) for row in payments] == [("cash", 2200, "confirmed")]
     conn.close()
 
 

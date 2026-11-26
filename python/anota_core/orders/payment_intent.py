@@ -7,13 +7,15 @@ produção, com a forma de pagamento registrada. O dinheiro é recebido na entre
 
 from __future__ import annotations
 
-import hashlib
 import re
 import sqlite3
+import time
 from typing import Any, Iterable
 
+from ..db import transaction
 from ..notifications import notify_transition
-from .repo import confirm_payment, get_order, transition_order
+from . import delivery
+from .repo import get_order, transition_order
 
 PIX_PHRASES = (
     "vou pagar",
@@ -198,48 +200,32 @@ def _start_delivery(
     if order is None:
         return None
     order_id = order["id"]
-    if order["status"] == "draft":
-        transition_order(conn, order_id, "quoted", actor="system", actor_ref="pagamento ao entregador")
-    if order["status"] in ("draft", "quoted"):
-        transition_order(conn, order_id, "awaiting_payment", actor="system", actor_ref="pagamento ao entregador")
+    method = "card" if any("cartao" in text or "cartão" in text for text in texts) else "cash"
+    with transaction(conn):
+        conn.execute(
+            "UPDATE orders SET payment_method = ?, updated_at = ? WHERE id = ?",
+            (method, int(time.time() * 1000), order_id),
+        )
 
     current = get_order(conn, order_id)
     if current is None:
         return None
-    if current["status"] in ("paid_confirmed",):
-        transition_order(conn, order_id, "dispatched", actor="human", actor_ref="pagamento ao entregador")
-        updated = transition_order(conn, order_id, "in_production", actor="human", actor_ref="pagamento ao entregador")
-        notify_transition(conn, order_id, "in_production")
-        return {
-            "order_id": order_id,
-            "number": updated["number"],
-            "status": updated["status"],
-            "payment": "delivery",
-            "started": True,
-        }
     if current["status"] in ("dispatched", "in_production", "ready", "out_for_delivery", "delivered", "picked_up"):
         return {
             "order_id": order_id,
             "number": current["number"],
             "status": current["status"],
             "payment": "delivery",
+            "method": method,
+            "payment_status": current["payment_status"],
             "started": current["status"] in ("in_production", "ready", "out_for_delivery", "delivered"),
         }
 
-    method = "card" if any("cartao" in text or "cartão" in text for text in texts) else "cash"
-    declaration = "Cliente confirmou pagamento ao entregador."
-    updated = confirm_payment(
+    updated = delivery.start_production(
         conn,
         order_id,
-        amount_cents=int(current["total_cents"]),
-        method=method,
-        actor="human",
-        actor_ref=declaration,
-        source="manual",
-        payload_hash=hashlib.sha256(declaration.encode("utf-8")).hexdigest(),
+        actor_ref="cliente confirmou pagamento ao entregador",
     )
-    transition_order(conn, order_id, "dispatched", actor="human", actor_ref=declaration)
-    updated = transition_order(conn, order_id, "in_production", actor="human", actor_ref=declaration)
     notify_transition(conn, order_id, "in_production")
     return {
         "order_id": order_id,
@@ -247,5 +233,6 @@ def _start_delivery(
         "status": updated["status"],
         "payment": "delivery",
         "method": method,
+        "payment_status": updated["payment_status"],
         "started": True,
     }

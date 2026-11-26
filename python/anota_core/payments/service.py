@@ -270,8 +270,5 @@ def declare_paid(
         payload_hash=sha256_text(text),
         run_id=run_id,
     )
-    # Confirmação manual libera o pedido para produção na hora.
-    transition_order(conn, order_id, "dispatched", actor="human", actor_ref=declared_by)
-    order = transition_order(conn, order_id, "in_production", actor="human", actor_ref=declared_by)
     notify_transition(conn, order_id, "paid_confirmed")
     return order

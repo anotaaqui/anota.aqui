@@ -45,9 +45,11 @@ from ..ids import uuid7
 from ..money import cents_to_brl
 from ..notifications import notify_transition, public_base
 from ..orders import ai as orders_ai
+from ..orders import delivery as order_delivery
 from ..orders import payment_intent as order_payment_intent
 from ..orders import refunds as order_refunds
 from ..orders.ai import OrderAIError
+from ..orders.delivery import DeliveryPaymentError
 from ..orders.refunds import RefundError
 from ..orders.repo import confirm_payment, create_order, get_order, transition_order
 from ..outbox import repo as outbox
@@ -168,6 +170,16 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
             actions.append({"kind": "transition", "to": target})
         if row["status"] == "awaiting_payment" and mode == "mercadopago":
             actions.append({"kind": "charge", "to": None})
+        receivable = (
+            row["payment_status"] == "pending"
+            and row["payment_method"] in ("cash", "card")
+            and row["status"] in ("in_production", "ready", "out_for_delivery")
+        )
+        faturado = (
+            row["payment_status"] == "confirmed"
+            and row["payment_method"] in ("cash", "card")
+            and row["status"] in ("delivered", "picked_up")
+        )
         orders.append(
             {
                 "id": row["id"],
@@ -178,6 +190,8 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "status": row["status"],
                 "payment_status": row["payment_status"],
                 "payment_method": row["payment_method"],
+                "receivable": receivable,
+                "faturado": faturado,
                 "total_cents": row["total_cents"],
                 "subtotal_cents": row["subtotal_cents"],
                 "delivery_fee_cents": row["delivery_fee_cents"],
@@ -329,7 +343,8 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
     ).fetchone()
     paid_today = conn.execute(
         f"""SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS total
-            FROM orders WHERE created_at >= ? AND status IN ({','.join('?' * len(PAID_STATUSES))})""",
+            FROM orders WHERE created_at >= ? AND payment_status = 'confirmed'
+              AND status IN ({','.join('?' * len(PAID_STATUSES))})""",
         (start, *PAID_STATUSES),
     ).fetchone()
     awaiting = conn.execute(
@@ -367,6 +382,7 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
     expense_pending_pj = conn.execute(
         "SELECT COUNT(*) AS n FROM expenses WHERE category_id IS NULL AND person_type = 'pj'"
     ).fetchone()["n"]
+    receivable_orders = [order for order in orders if order.get("receivable")]
 
     return {
         "product": PRODUCT_NAME,
@@ -381,6 +397,8 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
             "in_production": in_production["n"],
             "awaiting_payment": awaiting["n"],
             "awaiting_value_cents": awaiting["total"],
+            "receivable": len(receivable_orders),
+            "receivable_cents": sum(int(order["total_cents"]) for order in receivable_orders),
             "unanswered": unanswered,
             "oldest_unanswered_at": oldest,
         },
@@ -488,9 +506,9 @@ def _advance(conn: sqlite3.Connection, order: dict[str, Any], target: str) -> No
         source="admin_declaration",
         payload_hash="demo",
     )
-    if target == "paid_confirmed":
+    if target in ("paid_confirmed", "dispatched", "in_production"):
         return
-    for step in ("dispatched", "in_production", "ready", "out_for_delivery", "delivered"):
+    for step in ("ready", "out_for_delivery", "delivered"):
         transition_order(conn, order["id"], step, actor="human")  # type: ignore[arg-type]
         if step == target:
             return
@@ -662,7 +680,21 @@ def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[st
         raise ValueError("use a ação de cancelamento ou estorno")
     order = transition_order(conn, order_id, target, actor="human")  # type: ignore[arg-type]
     notice = notify_transition(conn, order_id, target)
-    return {"ok": True, "status": order["status"], "notice": bool(notice)}
+    if (
+        target in ("delivered", "picked_up")
+        and order["payment_status"] == "pending"
+        and order["payment_method"] in ("cash", "card")
+    ):
+        try:
+            order = order_delivery.settle(conn, order_id, actor_ref="entrega confirmada")
+        except DeliveryPaymentError:
+            pass
+    return {
+        "ok": True,
+        "status": order["status"],
+        "payment_status": order["payment_status"],
+        "notice": bool(notice),
+    }
 
 
 def _confirm(conn: sqlite3.Connection, order_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -1233,6 +1265,11 @@ class Handler(BaseHTTPRequestHandler):
                         for message in body.get("messages", [])
                         if message.get("direction") == "out"
                     ]
+                    if result.get("stored"):
+                        try:
+                            orders_ai.auto_create(conn, result["thread"]["id"], texts)
+                        except Exception:  # noqa: BLE001
+                            pass
                     moved = order_payment_intent.apply(
                         conn, result["thread"]["id"], texts, outbound
                     )
@@ -1441,7 +1478,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|cancel|refund)", path)
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|cancel|refund|settle)", path)
             if match:
                 order_id, action = match.groups()
                 if action == "transition":
@@ -1464,6 +1501,9 @@ class Handler(BaseHTTPRequestHandler):
                         notify=bool(body.get("notify", True)),
                     )
                     self._json(200, {"ok": True, **result})
+                elif action == "settle":
+                    result = order_delivery.settle(conn, order_id)
+                    self._json(200, {"ok": True, "order": result})
                 else:
                     self._json(200, _charge(conn, order_id))
                 return
@@ -1492,7 +1532,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         except DemoError as error:
             self._json(409, {"error": str(error)})
-        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError, AIError, ComposerError, OrderAIError, MenuCardError, RefundError, MenuAssistantError) as error:
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError, AIError, ComposerError, OrderAIError, MenuCardError, RefundError, MenuAssistantError, DeliveryPaymentError) as error:
             self._json(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001
             self._json(500, {"error": f"{type(error).__name__}: {error}"})
