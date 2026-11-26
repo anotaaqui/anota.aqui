@@ -128,6 +128,49 @@ def test_nao_responde_marketing_ou_automacao(monkeypatch) -> None:
     conn.close()
 
 
+def test_acesso_curto_e_servico() -> None:
+    assert auto_reply.classify("2 andar escada")["kind"] == "question"
+    assert auto_reply.classify("Não é pra subir")["kind"] == "question"
+    assert auto_reply.classify("escada")["kind"] == "question"
+    assert auto_reply.classify("elevador")["kind"] == "question"
+
+
+def test_resposta_curta_de_referencia_continua(monkeypatch) -> None:
+    conn, customer = setup()
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 2000, "qty": 1}],
+    )
+    conn.execute(
+        "UPDATE orders SET fulfillment = 'delivery', address_pending = 1 WHERE id = ?",
+        (order["id"],),
+    )
+    now = int(time.time() * 1000)
+    conn.execute(
+        """INSERT INTO whatsapp_messages
+           (id, thread_id, customer_id, direction, author, body, sent_at, created_at)
+           VALUES ('msg_ask_ref', 'thr_auto', ?, 'out', 'atendente',
+                   'Qual o ponto de referência do endereço?', ?, ?)""",
+        (customer["id"], now, now),
+    )
+    monkeypatch.setattr(
+        auto_reply,
+        "_llm_reply",
+        lambda *args, **kwargs: (
+            "Anotei a referência: Clubinho Bar. Seu pedido já está com a cozinha."
+        ),
+    )
+    body, kind = auto_reply.generate(
+        conn, "thr_auto", "Clubinho Bar", mode="llm"
+    )
+    assert kind == "question"
+    assert body is not None
+    assert "Clubinho Bar" in body
+    conn.close()
+
+
 def test_sugestao_para_crianca_e_consulta() -> None:
     message = "O que você me sugere para criança que não come carne"
     assert auto_reply.classify(message)["kind"] == "question"

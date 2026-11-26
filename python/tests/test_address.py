@@ -156,6 +156,36 @@ def test_formata_endereco() -> None:
     assert "CEP 20000-000" in text
 
 
+def test_pedido_nao_vira_referencia_de_endereco() -> None:
+    conn, customer, order = setup()
+    now = int(time.time() * 1000)
+    conn.execute(
+        """INSERT INTO whatsapp_threads
+           (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        ("thr_ref", customer["id"], "+5511999990000", now, now, now),
+    )
+    order_address.set_address(
+        conn,
+        order["id"],
+        {"street": "Estrada Roberto Burle Marx", "number": "3801"},
+    )
+    assert address_intent.apply(
+        conn, "thr_ref", ["Quero 3 império latão"]
+    ) is None
+    saved = order_address.address_for_order(conn, order["id"])
+    assert saved["reference"] is None
+
+    result = address_intent.apply(
+        conn, "thr_ref", ["Clubinho Bar, 2 andar escada"]
+    )
+    assert result is not None
+    saved = order_address.address_for_order(conn, order["id"])
+    assert saved["reference"] == "Clubinho Bar"
+    assert saved["access_notes"] == "2 andar escada"
+    conn.close()
+
+
 def test_referencia_e_acesso_atualizam_endereco_e_liberam_cozinha() -> None:
     conn, customer, order = setup()
     now = int(time.time() * 1000)

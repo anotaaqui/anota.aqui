@@ -31,6 +31,33 @@ REJECT_WORDS = (
     "nao precisa",
     "pode ser sem",
 )
+ORDER_WORDS = (
+    "quero",
+    "pedido",
+    "pedir",
+    "marmita",
+    "prato",
+    "cerveja",
+    "latão",
+    "latao",
+    "brahma",
+    "imperio",
+    "império",
+    "coca",
+    "refrigerante",
+    "suco",
+    "agua",
+    "água",
+    "pix",
+    "entregador",
+    "total",
+    "r$",
+)
+
+
+def _looks_like_order(text: str) -> bool:
+    value = _normalize(text)
+    return any(word in value for word in ORDER_WORDS)
 
 
 def _normalize(text: str) -> str:
@@ -109,7 +136,7 @@ def apply(
             changed = True
         if not current["reference"] and not any(
             word in lowered for word in REJECT_WORDS
-        ):
+        ) and not _looks_like_order(text):
             reference = _reference(text)
             if reference:
                 data["reference"] = reference

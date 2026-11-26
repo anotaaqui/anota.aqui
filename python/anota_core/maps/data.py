@@ -211,10 +211,19 @@ def map_points(conn: sqlite3.Connection, filter_name: str = "todo") -> dict[str,
            WHERE status IN ('paid_confirmed','dispatched','in_production','ready','out_for_delivery')
              AND address_id IS NULL"""
     ).fetchone()["n"]
+    placeholders = ",".join("?" for _ in ACTIVE_STATUSES)
+    pending_geocode = conn.execute(
+        f"""SELECT COUNT(*) AS n FROM orders o
+            JOIN addresses a ON a.id = o.address_id
+            WHERE o.status IN ({placeholders})
+              AND (a.lat IS NULL OR a.lng IS NULL)""",
+        ACTIVE_STATUSES,
+    ).fetchone()["n"]
     return {
         "filter": selected,
         "customers": customers,
         "orders": orders,
         "counts": _counts(conn),
         "missing_addresses": int(missing),
+        "pending_geocode": int(pending_geocode),
     }

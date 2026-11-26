@@ -109,6 +109,24 @@ CONSULT_WORDS = (
     "opcoes",
     "opcao",
     "alternativa",
+    "escada",
+    "elevador",
+    "andar",
+    "apto",
+    "apartamento",
+    "bloco",
+    "portao",
+    "subir",
+    "descer",
+    "referencia",
+    "ponto de referencia",
+    "rua",
+    "avenida",
+    "estrada",
+    "numero",
+    "bairro",
+    "cidade",
+    "cep",
 )
 CANCEL_WORDS = (
     "cancela",
@@ -173,6 +191,44 @@ def _is_spam(text: str) -> bool:
 def _is_consultation(text: str) -> bool:
     value = _normalize(text)
     return any(word in value for word in CONSULT_WORDS)
+
+
+DELIVERY_QUESTION_WORDS = (
+    "endereco",
+    "referencia",
+    "subir",
+    "andar",
+    "apto",
+    "elevador",
+    "escada",
+    "portao",
+    "bloco",
+)
+
+
+def _awaiting_delivery_details(conn: sqlite3.Connection, thread_id: str) -> bool:
+    customer = conn.execute(
+        "SELECT customer_id FROM whatsapp_threads WHERE id = ?", (thread_id,)
+    ).fetchone()
+    if customer is None:
+        return False
+    order = conn.execute(
+        """SELECT id FROM orders
+           WHERE customer_id = ?
+             AND status NOT IN ('delivered','picked_up','canceled','refunded')
+           ORDER BY created_at DESC LIMIT 1""",
+        (customer["customer_id"],),
+    ).fetchone()
+    if order is None:
+        return False
+    last = conn.execute(
+        """SELECT body FROM whatsapp_messages
+           WHERE thread_id = ? AND direction = 'out'
+           ORDER BY COALESCE(sent_at, created_at) DESC, created_at DESC LIMIT 1""",
+        (thread_id,),
+    ).fetchone()
+    value = _normalize(last["body"] if last is not None else "")
+    return any(word in value for word in DELIVERY_QUESTION_WORDS)
 
 
 def _restriction(text: str) -> str:
@@ -631,6 +687,12 @@ def generate(
     kind = classify(text)["kind"]
     restriction, for_children = _conversation_flags(conn, thread_id, text)
     asking_price = _asking_price(text)
+    if (
+        kind == "other"
+        and len(text.split()) <= 6
+        and _awaiting_delivery_details(conn, thread_id)
+    ):
+        kind = "question"
     if kind == "other":
         return None, kind
     if kind == "cancellation":

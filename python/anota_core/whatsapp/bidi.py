@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - ambiente sem a dependência
     websocket = None
 
 from ..db import open_db, transaction
+from ..maps import geocode as map_geocode
 from ..orders import address_intent
 from ..orders import ai as orders_ai
 from ..orders import cancel_intent
@@ -192,6 +193,18 @@ def _create_whatsapp_context(ws: Any) -> str | None:
     return str(context)
 
 
+def _geocode_recent(db_path: str | Path) -> None:
+    conn = None
+    try:
+        conn = open_db(db_path)
+        map_geocode.geocode_missing(conn, limit=1)
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        if conn is not None:
+            conn.close()
+
+
 def _process_payload(
     db_path: str | Path, payload: dict[str, Any] | None
 ) -> dict[str, Any] | None:
@@ -244,6 +257,14 @@ def _process_payload(
                             f"[whatsapp] endereço salvo no pedido #{attached['number']}",
                             flush=True,
                         )
+                        address = attached.get("address") or {}
+                        if not address.get("lat") or not address.get("lng"):
+                            threading.Thread(
+                                target=_geocode_recent,
+                                args=(db_path,),
+                                daemon=True,
+                                name="geocode-address",
+                            ).start()
                 except Exception as address_error:  # noqa: BLE001
                     print(
                         f"[whatsapp] endereço: {str(address_error)[:160]}",

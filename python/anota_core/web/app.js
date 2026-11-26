@@ -857,6 +857,54 @@ function ensureMap() {
   }
 }
 
+function mapOrderColor(order) {
+  if (order.payment_status === "pending") return "#d64545";
+  if (order.status === "out_for_delivery") return "#2f6fed";
+  if (["delivered", "picked_up"].includes(order.status)) return "#2f9e6e";
+  return "#e08a1e";
+}
+
+function addMapPoints(map, data) {
+  if (!state.mapLayer) state.mapLayer = L.layerGroup().addTo(map);
+  const layer = state.mapLayer;
+  const points = [];
+  for (const customer of data.customers || []) {
+    if (customer.lat == null || customer.lng == null) continue;
+    const marker = L.circleMarker([customer.lat, customer.lng], {
+      radius: 7,
+      color: "#2f6fed",
+      weight: 2,
+      fillColor: "#2f6fed",
+      fillOpacity: 0.65,
+    }).addTo(layer);
+    marker.bindPopup(`
+      <strong>${esc(customer.name)}</strong><br>
+      ${customer.phone ? `${esc(customer.phone)}<br>` : ""}
+      ${addressLines(customer.address).map((line) => esc(line)).join("<br>")}
+    `);
+    points.push([customer.lat, customer.lng]);
+  }
+  for (const order of data.orders || []) {
+    if (order.lat == null || order.lng == null) continue;
+    const color = mapOrderColor(order);
+    const marker = L.circleMarker([order.lat, order.lng], {
+      radius: 8,
+      color,
+      weight: 2,
+      fillColor: color,
+      fillOpacity: 0.7,
+    }).addTo(layer);
+    marker.bindPopup(`
+      <strong>#${order.number} · ${esc(order.customer)}</strong><br>
+      ${esc((STATUS[order.status] || [order.status])[0])} · ${money(order.total_cents)}<br>
+      ${addressLines(order.address).map((line) => esc(line)).join("<br>")}<br>
+      <button class="btn sm" data-action="open-order" data-id="${esc(order.id)}">Abrir pedido</button>
+    `);
+    points.push([order.lat, order.lng]);
+  }
+  return points;
+}
+
 function initMapView() {
   const container = document.getElementById("map");
   if (!container || !state.mapData) return;
@@ -867,52 +915,15 @@ function initMapView() {
   if (state.mapInstance) {
     state.mapInstance.remove();
     state.mapInstance = null;
+    state.mapLayer = null;
   }
   const map = L.map(container, { zoomControl: true }).setView([-14.235, -51.925], 4);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }).addTo(map);
-  const points = [];
-  for (const customer of state.mapData.customers || []) {
-    if (customer.lat == null || customer.lng == null) continue;
-    const marker = L.circleMarker([customer.lat, customer.lng], {
-      radius: 7,
-      color: "#2f6fed",
-      weight: 2,
-      fillColor: "#2f6fed",
-      fillOpacity: 0.65,
-    }).addTo(map);
-    marker.bindPopup(`
-      <strong>${esc(customer.name)}</strong><br>
-      ${customer.phone ? `${esc(customer.phone)}<br>` : ""}
-      ${addressLines(customer.address).map((line) => esc(line)).join("<br>")}
-    `);
-    points.push([customer.lat, customer.lng]);
-  }
-  const orderColor = (order) => {
-    if (order.payment_status === "pending") return "#d64545";
-    if (order.status === "out_for_delivery") return "#2f6fed";
-    if (["delivered", "picked_up"].includes(order.status)) return "#2f9e6e";
-    return "#e08a1e";
-  };
-  for (const order of state.mapData.orders || []) {
-    if (order.lat == null || order.lng == null) continue;
-    const marker = L.circleMarker([order.lat, order.lng], {
-      radius: 8,
-      color: orderColor(order),
-      weight: 2,
-      fillColor: orderColor(order),
-      fillOpacity: 0.7,
-    }).addTo(map);
-    marker.bindPopup(`
-      <strong>#${order.number} · ${esc(order.customer)}</strong><br>
-      ${esc((STATUS[order.status] || [order.status])[0])} · ${money(order.total_cents)}<br>
-      ${addressLines(order.address).map((line) => esc(line)).join("<br>")}<br>
-      <button class="btn sm" data-action="open-order" data-id="${esc(order.id)}">Abrir pedido</button>
-    `);
-    points.push([order.lat, order.lng]);
-  }
+  state.mapInstance = map;
+  const points = addMapPoints(map, state.mapData);
   if (points.length) {
     map.fitBounds(points, { padding: [30, 30], maxZoom: 16 });
   }
@@ -938,8 +949,36 @@ function initMapView() {
       popup.setContent("Falha ao consultar o OpenStreetMap.");
     }
   });
-  state.mapInstance = map;
   requestAnimationFrame(() => map.invalidateSize());
+}
+
+async function refreshMapSilent() {
+  if (state.mapLoading || !state.mapData || !state.mapInstance) return;
+  state.mapLoading = true;
+  try {
+    const response = await fetch(`/api/map?filter=${encodeURIComponent(state.mapFilter)}`, {
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) return;
+    const previous = (state.mapData.orders?.length || 0) + (state.mapData.customers?.length || 0);
+    state.mapData = data;
+    const map = state.mapInstance;
+    if (!map || !state.mapLayer) return;
+    state.mapLayer.clearLayers();
+    const points = addMapPoints(map, data);
+    if (!previous && points.length) {
+      map.fitBounds(points, { padding: [30, 30], maxZoom: 16 });
+    }
+    const sub = document.getElementById("page-sub");
+    if (sub) {
+      sub.textContent = `OpenStreetMap · ${count(points.length)} ponto(s) com coordenadas.`;
+    }
+  } catch {
+    // silencioso: mantém os pontos atuais
+  } finally {
+    state.mapLoading = false;
+  }
 }
 
 function mapsView() {
@@ -965,6 +1004,7 @@ function mapsView() {
     ${filters.map(([id, label]) => `<button class="chip ${state.mapFilter === id ? "active" : ""}" data-action="map-filter" data-filter="${id}">${label}${data.counts?.[id] != null ? ` · ${count(data.counts[id])}` : ""}</button>`).join("")}
   </div>
   ${data.missing_addresses ? `<div class="note"><span>${icon("info", 18)}</span><div>${count(data.missing_addresses)} pedido(s) ativo(s) sem endereço. Abra o pedido e adicione o endereço para aparecer no mapa.</div></div>` : ""}
+  ${data.pending_geocode ? `<div class="note"><span>${icon("info", 18)}</span><div>${count(data.pending_geocode)} pedido(s) com endereço aguardando coordenadas. A busca é automática; se precisar, use "Buscar coordenadas dos endereços".</div></div>` : ""}
   <div class="row" style="margin-bottom:10px">
     <button class="btn sm ghost" data-action="map-geocode">Buscar coordenadas dos endereços</button>
     <span class="hint muted-2">OpenStreetMap/Nominatim · precisa de internet</span>
@@ -4529,12 +4569,19 @@ setInterval(() => {
 }, 4_000);
 
 setInterval(() => {
+  if (document.hidden || pollInFlight) return;
+  if (state.view !== "map") return;
+  if (!$("#modal-overlay").hidden) return;
+  refreshMapSilent();
+}, 10_000);
+
+setInterval(() => {
   if (document.hidden) return;
   if (state.view === "map") return;
   const active = document.activeElement;
   if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
   load();
-}, 20_000);
+}, 10_000);
 
 setInterval(maybeKitchenReminders, 120_000);
 

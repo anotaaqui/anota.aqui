@@ -5,6 +5,22 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.64] - 2026-11-26
+
+### Corrigido
+- Respostas curtas de acesso, como “escada”, “2 andar” e “não é pra subir”, são reconhecidas e o atendimento continua.
+- Pedido não é mais confundido com ponto de referência do endereço.
+- O assistente não abandona a conversa depois da pergunta de subida.
+
+### Adicionado
+- Busca automática de coordenadas para endereços salvos no WhatsApp e no console.
+- O mapa atualiza sozinho a cada 10 segundos, sem F5 e sem perder o zoom.
+- Aviso de pedidos com endereço aguardando coordenadas.
+- Atualização automática geral do portal a cada 10 segundos.
+
+### Verificação
+- 216 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.62] - 2026-11-26
 
 ### Alterado

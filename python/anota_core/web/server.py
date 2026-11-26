@@ -1116,6 +1116,25 @@ def simulate_pix(
     return {"ok": True, "transaction_id": transaction_id, "notification": alert}
 
 
+def _geocode_loop() -> None:
+    while True:
+        conn = None
+        try:
+            conn = _conn()
+            result = map_geocode.geocode_missing(conn, limit=5)
+            if result["updated"]:
+                print(
+                    f"[mapa] {result['updated']} endereço(s) com coordenadas",
+                    flush=True,
+                )
+        except Exception as error:  # noqa: BLE001
+            print(f"[mapa] {str(error)[:120]}", flush=True)
+        finally:
+            if conn is not None:
+                conn.close()
+        time.sleep(120)
+
+
 def _correction_loop() -> None:
     while True:
         conn = None
@@ -2082,6 +2101,7 @@ def main() -> int:
     conn.close()
 
     threading.Thread(target=_mp_poll_loop, daemon=True).start()
+    threading.Thread(target=_geocode_loop, daemon=True).start()
     threading.Thread(target=_correction_loop, daemon=True).start()
     if os.environ.get("ANOTA_PRINT", "1") != "0":
         threading.Thread(target=printing.worker_loop, daemon=True).start()
