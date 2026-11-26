@@ -78,6 +78,7 @@ def enqueue(
     body: str,
     order_id: str | None = None,
     template_id: str | None = None,
+    event_key: str | None = None,
     priority: int = 50,
     run_id: str | None = None,
     actor: str = "agent",
@@ -102,10 +103,10 @@ def enqueue(
         conn.execute(
             """
             INSERT INTO outbox_items
-              (id, theme_id, customer_id, order_id, template_id, body, status, priority, run_id, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
+              (id, theme_id, customer_id, order_id, template_id, event_key, body, status, priority, run_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
             """,
-            (item_id, theme_row["id"], customer_id, order_id, template_id, text, priority, run_id, now, now),
+            (item_id, theme_row["id"], customer_id, order_id, template_id, event_key, text, priority, run_id, now, now),
         )
         conn.execute(
             """

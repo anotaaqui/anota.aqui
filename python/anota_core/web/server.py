@@ -4,22 +4,32 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sqlite3
+import threading
 import time
+import urllib.parse
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from ..alerts import add as add_alert
+from ..alerts import list_recent as list_alerts
+from ..alerts import mark_all_read, mark_read, unread_count
 from ..db import migrate, open_db, transaction
 from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
+from ..money import cents_to_brl
+from ..notifications import notify_transition, public_base
 from ..orders.repo import confirm_payment, create_order, get_order, transition_order
 from ..outbox import repo as outbox
 from ..paths import ensure_parent, resolve_db_path
+from ..payments import mp as mp_panel
 from ..payments import service as payments
+from ..payments.mercadopago import MercadoPagoError
 from ..payments.settings import (
     PaymentPolicyError,
     configure_mercadopago,
@@ -112,6 +122,12 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
             )
         ]
         charge = payments.pending_charge(conn, row["id"])
+        base = public_base()
+        token = row["tracking_token"]
+        tracking = {
+            "path": f"/track/{token}" if token else None,
+            "absolute": f"{base}/track/{token}" if base and token else None,
+        }
         actions = []
         for target in next_statuses(row["status"]):
             if target == "paid_confirmed":
@@ -140,6 +156,8 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "events": events,
                 "actions": actions,
                 "charge": payments._charge_public(charge) if charge else None,
+                "tracking": tracking,
+                "eta_minutes": row["eta_minutes"],
             }
         )
     return orders
@@ -295,6 +313,8 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
             "policy": snapshot(conn),
             "charges": charges,
         },
+        "mp": mp_panel.stats(conn, days=30),
+        "notifications": {"unread": unread_count(conn)},
         "activity": _activity(orders, messages),
         "generated_at": _now(),
     }
@@ -422,6 +442,7 @@ def seed_demo(conn: sqlite3.Connection) -> dict[str, Any]:
         ("pagamento", by_status["awaiting_payment"], joao, "Oi, Joao! Pode enviar o comprovante do Pix?", 5, "queued"),
         ("producao", by_status["paid_confirmed"], maria, "Pagamento confirmado! Seu pedido entrou na cozinha.", 16, "queued"),
         ("entrega", by_status["ready"], maria, "Seu pedido esta pronto. Ja vamos despachar.", 12, "queued"),
+        ("entrega", by_status["out_for_delivery"], joao, f"Pedido #{by_status['out_for_delivery']['number']}: saiu para entrega. Previsão: 40 min.", 55, "queued"),
         ("suporte", None, joao, "Oi! Podemos ajudar com alguma coisa?", 30, "blocked"),
         ("pedido", by_status["draft"], maria, "Vi que voce comecou um pedido. Quer ajuda para finalizar?", 40, "sent"),
         ("posvenda", by_status["delivered"], maria, "Como foi seu pedido? Sua opiniao ajuda muito.", 80, "sent"),
@@ -447,6 +468,8 @@ def seed_demo(conn: sqlite3.Connection) -> dict[str, Any]:
             (created_at, created_at, item["id"]),
         )
 
+    mp_panel.seed_demo_transactions(conn)
+
     return {"seeded": True, "orders": len(DEMO), "messages": len(messages)}
 
 
@@ -455,6 +478,8 @@ def reset_demo(conn: sqlite3.Connection) -> dict[str, Any]:
     if real:
         raise DemoError("o banco tem pedidos reais; a demonstração não sobrescreve operação")
     with transaction(conn):
+        conn.execute("DELETE FROM mp_transactions WHERE source = 'demo'")
+        conn.execute("DELETE FROM notifications WHERE kind = 'mp_pix' AND ref LIKE 'demo_%'")
         for table in (
             "payment_events",
             "payment_charges",
@@ -484,7 +509,8 @@ def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[st
     if target == "paid_confirmed":
         raise ValueError("confirme o pagamento pela ação de pagamento")
     order = transition_order(conn, order_id, target, actor="human")  # type: ignore[arg-type]
-    return {"ok": True, "status": order["status"]}
+    notice = notify_transition(conn, order_id, target)
+    return {"ok": True, "status": order["status"], "notice": bool(notice)}
 
 
 def _confirm(conn: sqlite3.Connection, order_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -539,6 +565,106 @@ def _set_mp(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
     return {"ok": True, "configured": policy.mp_configured, "hint": policy.mp_hint}
 
 
+def simulate_pix(conn: sqlite3.Connection) -> dict[str, Any]:
+    now = _now()
+    amount = 2590
+    fee = int(round(amount * 0.0099))
+    transaction_id = f"demo_live_{uuid7(now)[:8]}"
+    conn.execute(
+        """INSERT INTO mp_transactions
+           (id, status, status_detail, amount_cents, fee_cents, net_cents, currency,
+            description, external_reference, order_id, payer_email, payment_method,
+            date_created, date_approved, source, raw_hash, synced_at)
+           VALUES (?, 'approved', 'accredited', ?, ?, ?, 'BRL', 'Simulação de Pix', NULL, NULL,
+                   'demo@exemplo.com', 'pix', ?, ?, 'demo', ?, ?)""",
+        (transaction_id, amount, fee, amount - fee, now, now, transaction_id, now),
+    )
+    alert = add_alert(
+        conn,
+        kind="mp_pix",
+        ref=transaction_id,
+        title="Pix recebido",
+        body=f"{cents_to_brl(amount)} · Simulação de Pix · sem vínculo",
+        payload={"transaction_id": transaction_id, "amount_cents": amount, "order_number": None},
+    )
+    return {"ok": True, "transaction_id": transaction_id, "notification": alert}
+
+
+def _mp_poll_loop() -> None:
+    interval = max(5, int(os.environ.get("ANOTA_MP_POLL_SECONDS", "10")))
+    while True:
+        conn = None
+        try:
+            conn = _conn()
+            policy = get_policy(conn)
+            if policy.mp_configured:
+                mp_panel.sync(conn, days=1)
+        except Exception:
+            pass
+        finally:
+            if conn is not None:
+                conn.close()
+        time.sleep(interval)
+
+
+TRACK_STEPS = [
+    (("paid_confirmed",), "Confirmado"),
+    (("dispatched", "in_production"), "Em preparo"),
+    (("ready",), "Pronto"),
+    (("out_for_delivery",), "Saiu para entrega"),
+    (("delivered", "picked_up"), "Entregue"),
+]
+
+
+def tracking_data(conn: sqlite3.Connection, token: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """SELECT o.*, c.name AS customer
+           FROM orders o JOIN customers c ON c.id = o.customer_id
+           WHERE o.tracking_token = ?""",
+        (token,),
+    ).fetchone()
+    if row is None:
+        return None
+
+    items = [
+        dict(item)
+        for item in conn.execute(
+            "SELECT name_snapshot AS name, qty, unit_price_cents FROM order_items WHERE order_id = ?",
+            (row["id"],),
+        )
+    ]
+
+    current = -1
+    for index, (statuses, _label) in enumerate(TRACK_STEPS):
+        if row["status"] in statuses:
+            current = index
+            break
+
+    terminal = row["status"] in ("canceled", "refunded")
+    steps = [
+        {
+            "label": label,
+            "done": (not terminal) and index < current,
+            "current": (not terminal) and index == current,
+        }
+        for index, (_statuses, label) in enumerate(TRACK_STEPS)
+    ]
+
+    return {
+        "number": row["number"],
+        "customer": row["customer"],
+        "status": row["status"],
+        "status_label": STATUS_LABELS.get(row["status"], row["status"]),
+        "eta_minutes": row["eta_minutes"],
+        "total_cents": row["total_cents"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "items": items,
+        "steps": steps,
+        "canceled": terminal,
+    }
+
+
 # ── HTTP ────────────────────────────────────────────────────────────────────
 class Handler(BaseHTTPRequestHandler):
     server_version = "anota.aqui/0.2"
@@ -575,10 +701,67 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/app.js":
             self._file("app.js", "application/javascript; charset=utf-8")
             return
+        if self.path == "/track.css":
+            self._file("track.css", "text/css; charset=utf-8")
+            return
+        if self.path == "/track.js":
+            self._file("track.js", "application/javascript; charset=utf-8")
+            return
+        if self.path.startswith("/track/"):
+            self._file("track.html", "text/html; charset=utf-8")
+            return
+        if self.path.startswith("/api/track/"):
+            token = self.path.rsplit("/", 1)[-1]
+            conn = _conn()
+            try:
+                data = tracking_data(conn, token)
+                if data is None:
+                    self._json(404, {"error": "pedido não encontrado"})
+                else:
+                    self._json(200, data)
+            finally:
+                conn.close()
+            return
         if self.path == "/api/app":
             conn = _conn()
             try:
                 self._json(200, app_data(conn))
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": str(error)})
+            finally:
+                conn.close()
+            return
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/notifications":
+            params = urllib.parse.parse_qs(parsed.query)
+            try:
+                limit = int(params.get("limit", ["30"])[0])
+            except ValueError:
+                limit = 30
+            since_raw = params.get("since", [None])[0]
+            since = int(since_raw) if since_raw else None
+            conn = _conn()
+            try:
+                self._json(
+                    200,
+                    {
+                        "items": list_alerts(conn, since=since, limit=limit),
+                        "unread": unread_count(conn),
+                        "server_time": _now(),
+                    },
+                )
+            finally:
+                conn.close()
+            return
+        if parsed.path == "/api/mp":
+            params = urllib.parse.parse_qs(parsed.query)
+            try:
+                days = int(params.get("days", ["30"])[0])
+            except ValueError:
+                days = 30
+            conn = _conn()
+            try:
+                self._json(200, mp_panel.stats(conn, days=days))
             except Exception as error:  # noqa: BLE001
                 self._json(500, {"error": str(error)})
             finally:
@@ -616,6 +799,24 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/payment/mp":
                 self._json(200, _set_mp(conn, body))
                 return
+            if path == "/api/mp/sync":
+                result = mp_panel.sync(conn, days=int(body.get("days") or 30))
+                self._json(200, {"ok": True, "sync": result, "mp": mp_panel.stats(conn)})
+                return
+            if path == "/api/mp/demo":
+                created = mp_panel.seed_demo_transactions(conn)
+                self._json(200, {"ok": True, "created": created, "mp": mp_panel.stats(conn)})
+                return
+            if path == "/api/mp/simulate":
+                self._json(200, simulate_pix(conn))
+                return
+            if path == "/api/notifications/read":
+                if body.get("all"):
+                    mark_all_read(conn)
+                elif body.get("id"):
+                    mark_read(conn, str(body["id"]))
+                self._json(200, {"ok": True, "unread": unread_count(conn)})
+                return
 
             match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge)", path)
             if match:
@@ -647,7 +848,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         except DemoError as error:
             self._json(409, {"error": str(error)})
-        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError) as error:
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError) as error:
             self._json(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001
             self._json(500, {"error": f"{type(error).__name__}: {error}"})
@@ -672,6 +873,8 @@ def main() -> int:
     ensure_parent(DB_PATH)
     conn = _conn()
     conn.close()
+
+    threading.Thread(target=_mp_poll_loop, daemon=True).start()
 
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://{args.host}:{args.port}"

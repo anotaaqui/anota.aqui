@@ -16,9 +16,13 @@
 - [x] Política manual/MP com regra dura no banco
 - [x] Declaração do administrador exposta à LLM só quando permitida
 - [x] Adaptador Mercado Pago com polling e idempotência
+- [x] Painel dedicado do Mercado Pago (histórico, KPIs, filtros)
+- [x] Notificações em tempo real de Pix recebido
+- [x] Avisos automáticos ao cliente e página de acompanhamento
 - [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos)
-- [ ] UI de configuração e cobrança na extensão
+- [x] Temas de interface (paleta, textura e tipografia)
 - [ ] Cobrança Pix estática para o modo manual
+- [ ] UI de configuração e cobrança na extensão
 - [ ] Webhook (fora do MVP)
 
 ## F0 — Spikes (em andamento)

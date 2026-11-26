@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 import sqlite3
 import time
 from typing import Any
@@ -40,6 +41,7 @@ def create_order(
     address_id: str | None = None,
     notes: str | None = None,
     created_by: str | None = None,
+    eta_minutes: int | None = 40,
     run_id: str | None = None,
 ) -> dict[str, Any]:
     if not items:
@@ -71,12 +73,12 @@ def create_order(
             INSERT INTO orders
               (id, number, customer_id, channel, status, subtotal_cents, delivery_fee_cents,
                discount_cents, total_cents, payment_status, address_id, zone_id, notes,
-               created_by, created_at, updated_at)
-            VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+               created_by, tracking_token, eta_minutes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 order_id, number, customer_id, channel, subtotal, fee, discount, total,
-                address_id, zone_id, notes, created_by, now, now,
+                address_id, zone_id, notes, created_by, secrets.token_hex(16), eta_minutes, now, now,
             ),
         )
         for item in items:

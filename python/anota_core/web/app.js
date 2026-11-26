@@ -43,6 +43,17 @@ const CHARGE = {
   canceled: ["Cancelado", "muted"],
   refunded: ["Estornado", "bad"],
 };
+const MP = {
+  approved: ["Aprovado", "ok"],
+  pending: ["Pendente", "warn"],
+  in_process: ["Processando", "info"],
+  authorized: ["Autorizado", "info"],
+  rejected: ["Recusado", "bad"],
+  cancelled: ["Cancelado", "muted"],
+  canceled: ["Cancelado", "muted"],
+  refunded: ["Estornado", "muted"],
+  charged_back: ["Contestado", "bad"],
+};
 const ACTION = {
   quoted: "Orçar",
   awaiting_payment: "Solicitar pagamento",
@@ -65,6 +76,15 @@ const FILTERS = [
   { id: "done", label: "Finalizados" },
 ];
 
+const THEMES = [
+  { id: "grafite", name: "Grafite", description: "Escuro neutro, foco em operação.", heading: "Segoe UI Semibold", body: "Segoe UI" },
+  { id: "papel", name: "Papel", description: "Claro e quente, leitura editorial.", heading: "Georgia", body: "Segoe UI" },
+  { id: "neon", name: "Néon", description: "Escuro contrastado, grade técnica.", heading: "Bahnschrift", body: "Segoe UI" },
+  { id: "salvia", name: "Sálvia", description: "Claro natural, cantos suaves.", heading: "Palatino", body: "Segoe UI" },
+  { id: "terminal", name: "Terminal", description: "Verde fosforescente, monoespaçado.", heading: "Cascadia Mono", body: "Cascadia Mono" },
+  { id: "ceu", name: "Céu", description: "Claro arejado, gradientes suaves.", heading: "Trebuchet MS", body: "Segoe UI" },
+];
+
 const VIEW_META = {
   overview: ["Visão geral", "Pedidos, pagamentos e mensagens em um só lugar."],
   orders: ["Pedidos", "Acompanhe e avance cada pedido."],
@@ -72,6 +92,7 @@ const VIEW_META = {
   messages: ["Mensagens", "O sistema prepara; o envio é manual no WhatsApp."],
   menu: ["Cardápio", "Categorias, itens e setores de produção."],
   payments: ["Pagamentos", "Manual com declaração do administrador ou Mercado Pago."],
+  mp: ["Mercado Pago", "Transações Pix da conta, independentes dos pedidos."],
   settings: ["Ajustes", "Operação local, dados e demonstração."],
 };
 
@@ -91,6 +112,8 @@ const ICONS = {
   send: '<path d="M4 12l16-8-6 16-2-6-8-2Z"/>',
   money: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.6"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
 };
 
 function icon(name, size = 18) {
@@ -98,7 +121,7 @@ function icon(name, size = 18) {
 }
 
 function badge(status, kind = "order") {
-  const map = kind === "outbox" ? OUTBOX : kind === "charge" ? CHARGE : STATUS;
+  const map = kind === "outbox" ? OUTBOX : kind === "charge" ? CHARGE : kind === "mp" ? MP : STATUS;
   const [label, tone] = map[status] || [status, "muted"];
   return `<span class="badge b-${tone}">${esc(label)}</span>`;
 }
@@ -127,6 +150,14 @@ const state = {
   selected: null,
   lastLoaded: 0,
   error: null,
+  mpDays: 30,
+  mpData: null,
+  mpFilter: "all",
+  mpQuery: "",
+  notifications: [],
+  notifKnown: new Set(),
+  notifOpen: false,
+  notifInit: false,
 };
 
 function viewFromHash() {
@@ -188,11 +219,13 @@ function render() {
   $("#nav-orders").textContent = openOrders.length ? String(openOrders.length) : "";
   $("#nav-kitchen").textContent = kitchenOrders.length ? String(kitchenOrders.length) : "";
   $("#nav-messages").textContent = data.metrics.unanswered ? String(data.metrics.unanswered) : "";
+  $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" ? "" : "none";
   $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
 
-  const views = { overview, orders, kitchen, messages, menu, payments, settings };
+  const views = { overview, orders, kitchen, messages, menu, payments, mp, settings };
   $("#view").innerHTML = (views[state.view] || overview)(data);
   renderDrawer();
+  if (state.view === "mp") applyMpFilter();
 }
 
 function kpi(label, value, sub, iconName) {
@@ -231,11 +264,11 @@ function overview(data) {
       <div class="card-body tight">
         ${active.length ? `<table class="table"><thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th>Total</th><th>Tempo</th></tr></thead><tbody>
           ${active.map((order) => `<tr data-action="open-order" data-id="${order.id}">
-            <td class="strong">#${order.number}</td>
-            <td>${esc(order.customer)}</td>
-            <td>${badge(order.status)}</td>
-            <td class="num">${money(order.total_cents)}</td>
-            <td class="muted-2 nowrap">${relative(order.created_at)}</td>
+            <td data-label="Pedido" class="strong">#${order.number}</td>
+            <td data-label="Cliente">${esc(order.customer)}</td>
+            <td data-label="Status">${badge(order.status)}</td>
+            <td data-label="Total" class="num">${money(order.total_cents)}</td>
+            <td data-label="Tempo" class="muted-2 nowrap">${relative(order.created_at)}</td>
           </tr>`).join("")}
         </tbody></table>` : `<div class="empty"><strong>Nada em andamento</strong>Os novos pedidos aparecem aqui.</div>`}
       </div>
@@ -288,13 +321,13 @@ function orders(data) {
       <thead><tr><th>Pedido</th><th>Cliente</th><th>Canal</th><th>Itens</th><th>Total</th><th>Status</th><th>Tempo</th></tr></thead>
       <tbody>
         ${list.length ? list.map((order) => `<tr data-action="open-order" data-id="${order.id}">
-          <td class="strong">#${order.number}</td>
-          <td>${esc(order.customer)}</td>
-          <td class="muted">${CHANNEL[order.channel] || order.channel}</td>
-          <td class="muted">${order.items.length}</td>
-          <td class="num">${money(order.total_cents)}</td>
-          <td>${badge(order.status)}</td>
-          <td class="muted-2 nowrap">${relative(order.created_at)}</td>
+          <td data-label="Pedido" class="strong">#${order.number}</td>
+          <td data-label="Cliente">${esc(order.customer)}</td>
+          <td data-label="Canal" class="muted">${CHANNEL[order.channel] || order.channel}</td>
+          <td data-label="Itens" class="muted">${order.items.length}</td>
+          <td data-label="Total" class="num">${money(order.total_cents)}</td>
+          <td data-label="Status">${badge(order.status)}</td>
+          <td data-label="Tempo" class="muted-2 nowrap">${relative(order.created_at)}</td>
         </tr>`).join("") : `<tr><td colspan="7"><div class="empty"><strong>Nenhum pedido neste filtro</strong>Troque o filtro ou crie a demonstração.</div></td></tr>`}
       </tbody>
     </table>
@@ -460,21 +493,144 @@ function payments(data) {
       <thead><tr><th>ID</th><th>Status</th><th>Valor</th><th>Criada</th><th></th></tr></thead>
       <tbody>
         ${data.payments.charges.length ? data.payments.charges.map((charge) => `<tr>
-          <td class="mono">${esc(charge.id.slice(0, 12))}</td>
-          <td>${badge(charge.status, "charge")}</td>
-          <td class="num">${money(charge.amount_cents)}</td>
-          <td class="muted-2">${relative(charge.created_at)}</td>
-          <td><button class="btn sm" data-action="refresh-charge" data-id="${charge.id}">Conferir</button></td>
+          <td data-label="ID" class="mono">${esc(charge.id.slice(0, 12))}</td>
+          <td data-label="Status">${badge(charge.status, "charge")}</td>
+          <td data-label="Valor" class="num">${money(charge.amount_cents)}</td>
+          <td data-label="Criada" class="muted-2">${relative(charge.created_at)}</td>
+          <td data-label=""><button class="btn sm" data-action="refresh-charge" data-id="${charge.id}">Conferir</button></td>
         </tr>`).join("") : `<tr><td colspan="5"><div class="empty">Nenhuma cobrança ainda. Gere uma a partir de um pedido aguardando pagamento.</div></td></tr>`}
       </tbody>
     </table>
   </div>`;
 }
 
-function settings(data) {
+function mp(data) {
+  const panel = state.mpData && state.mpData.period_days === state.mpDays ? state.mpData : data.mp;
+  const configured = panel.configured;
+  const source = panel.source;
+
+  if (source === "empty") {
+    return `
+    <div class="page-head"><div><h2>Mercado Pago</h2><p>Transações Pix da conta, independentes dos pedidos.</p></div></div>
+    <div class="card"><div class="empty">
+      <strong>${configured ? "Nenhuma transação sincronizada" : "Mercado Pago não configurado"}</strong>
+      ${configured
+        ? "Sincronize para trazer as transações Pix da conta."
+        : "Conecte a conta em Pagamentos para sincronizar as transações."}
+      <div style="margin-top:14px">
+        ${configured
+          ? `<button class="btn primary" data-action="mp-sync">${icon("refresh", 14)} Sincronizar agora</button>`
+          : `<a class="btn primary" href="#/payments">Configurar Mercado Pago</a>`}
+      </div>
+    </div></div>`;
+  }
+
+  const totals = panel.totals;
+  const max = Math.max(1, ...panel.series.map((point) => point.gross_cents));
+  const chart = panel.series.map((point) => `
+    <div class="bar" title="${point.label}: ${money(point.gross_cents)} · ${point.count} transações">
+      <i style="height:${Math.max(2, Math.round((100 * point.gross_cents) / max))}%"></i>
+      <span>${point.label}</span>
+    </div>`).join("");
+
+  const statusChips = Object.entries(panel.by_status).map(([status, value]) => {
+    const [label, tone] = MP[status] || [status, "muted"];
+    return `<span class="chip"><span class="badge b-${tone}">${esc(label)}</span> ${value.count} · ${money(value.amount_cents)}</span>`;
+  }).join("");
+
+  const when = (ms) => (ms ? new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+
   return `
-  <div class="page-head"><div><h2>Ajustes</h2><p>Operação local, dados e demonstração.</p></div></div>
-  <div class="grid two-even">
+  <div class="page-head">
+    <div><h2>Mercado Pago</h2><p>Todas as transações Pix da conta, com ou sem pedido vinculado.</p></div>
+    <div class="row">
+      <span class="badge ${source === "mercadopago" ? "b-ok" : "b-warn"}">${source === "mercadopago" ? "Conectado" : "Demonstração"}</span>
+      ${panel.demo ? `<button class="btn" data-action="mp-simulate">Simular Pix</button>` : ""}
+      ${configured ? `<button class="btn" data-action="mp-sync">${icon("refresh", 14)} Sincronizar</button>` : `<button class="btn" data-action="mp-demo">Gerar exemplo</button>`}
+    </div>
+  </div>
+
+  <div class="toolbar">
+    ${[7, 30, 90].map((days) => `<button class="chip ${state.mpDays === days ? "active" : ""}" data-action="mp-period" data-days="${days}">${days} dias</button>`).join("")}
+    <span class="hint muted-2" style="margin-left:6px">histórico local · ${panel.last_sync_at ? `sincronizado ${relative(panel.last_sync_at)}` : "nunca sincronizado"}</span>
+  </div>
+
+  ${panel.demo ? `<div class="note"><span>${icon("info", 18)}</span><div>Dados de demonstração — nenhuma transação real. Conecte o Mercado Pago em Pagamentos para sincronizar a conta.</div></div>` : ""}
+  ${panel.last_error ? `<div class="note" style="border-color:color-mix(in srgb, var(--bad) 35%, var(--border));background:color-mix(in srgb, var(--bad) 8%, transparent)"><span>${icon("info", 18)}</span><div>Última sincronização falhou: ${esc(panel.last_error)}</div></div>` : ""}
+
+  <div class="mp-kpis">
+    ${kpi("Líquido recebido", money(totals.net_cents), `${panel.period_days} dias`, "money")}
+    ${kpi("Bruto", money(totals.gross_cents), `${totals.count} transações`, "orders")}
+    ${kpi("Taxas", money(totals.fee_cents), "0,99% por Pix", "money")}
+    ${kpi("Ticket médio", money(totals.average_cents), "por transação", "orders")}
+    ${kpi("Aprovação", `${totals.approval_rate}%`, `${totals.approved} aprovadas`, "check")}
+    ${kpi("Sem vínculo", count(totals.unlinked), "transações sem pedido", "info")}
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h3>Últimos 14 dias</h3><span class="hint">bruto por dia</span></div>
+    <div class="card-body"><div class="chart">${chart}</div></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h3>Por status</h3><span class="hint">${panel.period_days} dias</span></div>
+    <div class="card-body"><div class="chips">${statusChips || `<span class="muted-2">Sem transações no período.</span>`}</div></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div class="card-head"><h3>Transações da conta</h3><span class="hint">${panel.transactions.length} no período</span></div>
+    <div class="card-body" style="padding-bottom:0">
+      <div class="toolbar" style="margin-bottom:6px">
+        <button class="chip ${state.mpFilter === "all" ? "active" : ""}" data-action="mp-filter" data-filter="all">Todas</button>
+        <button class="chip ${state.mpFilter === "linked" ? "active" : ""}" data-action="mp-filter" data-filter="linked">Com pedido</button>
+        <button class="chip ${state.mpFilter === "unlinked" ? "active" : ""}" data-action="mp-filter" data-filter="unlinked">Sem vínculo</button>
+        <input class="input" id="mp-search" placeholder="Buscar descrição, referência ou pagador" value="${esc(state.mpQuery)}" style="max-width:320px;margin-left:auto">
+      </div>
+    </div>
+    <table class="table" id="mp-table">
+      <thead><tr><th>Data</th><th>Status</th><th>Descrição</th><th>Referência</th><th>Bruto</th><th>Taxa</th><th>Líquido</th><th>Pedido</th></tr></thead>
+      <tbody>
+        ${panel.transactions.length ? panel.transactions.map((tx) => `<tr data-linked="${tx.order_id ? "true" : "false"}" data-search="${esc(`${tx.description || ""} ${tx.external_reference || ""} ${tx.payer_email || ""}`.toLowerCase())}">
+          <td data-label="Data" class="muted-2 nowrap">${when(tx.date_created)}</td>
+          <td data-label="Status">${badge(tx.status, "mp")}</td>
+          <td data-label="Descrição">${esc(tx.description || "—")}</td>
+          <td data-label="Referência" class="mono" style="font-size:11px">${esc((tx.external_reference || "—").slice(0, 14))}</td>
+          <td data-label="Bruto" class="num">${money(tx.amount_cents)}</td>
+          <td data-label="Taxa" class="num muted">${money(tx.fee_cents)}</td>
+          <td data-label="Líquido" class="num">${money(tx.net_cents ?? tx.amount_cents - tx.fee_cents)}</td>
+          <td data-label="Pedido">${tx.order_number ? `<a href="#/orders" data-action="open-order" data-id="${tx.order_id}">#${tx.order_number}</a>` : `<span class="badge b-muted">sem vínculo</span>`}</td>
+        </tr>`).join("") : `<tr><td colspan="8"><div class="empty">Nenhuma transação no período.</div></td></tr>`}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="muted-2" style="font-size:11.5px;margin-top:14px">Fonte: conta do Mercado Pago. Transações sem pedido continuam visíveis; o vínculo é opcional e não altera o histórico da plataforma.</p>`;
+}
+
+function settings(data) {
+  const activeTheme = document.documentElement.dataset.theme || "grafite";
+  return `
+  <div class="page-head"><div><h2>Ajustes</h2><p>Operação local, aparência e demonstração.</p></div></div>
+
+  <div class="card" id="appearance">
+    <div class="card-head"><h3>Aparência</h3><span class="hint">paleta, textura e tipografia</span></div>
+    <div class="card-body">
+      <div class="theme-grid">
+        ${THEMES.map((theme) => `<button class="theme-card ${activeTheme === theme.id ? "active" : ""}" data-action="set-theme" data-theme-id="${theme.id}">
+          <div class="theme-preview" data-theme="${theme.id}">
+            <div class="tp-row"><span class="tp-dot"></span><span class="tp-pill">Pedido #1042</span></div>
+            <div class="tp-row"><span class="tp-aa">Aa</span><div style="flex:1"><div class="tp-line"></div><div class="tp-line short" style="margin-top:5px"></div></div></div>
+          </div>
+          <div><strong>${esc(theme.name)}</strong>${activeTheme === theme.id ? `<span class="current">atual</span>` : ""}</div>
+          <span>${esc(theme.description)}</span>
+          <small>${esc(theme.heading)} · ${esc(theme.body)}</small>
+        </button>`).join("")}
+      </div>
+      <div class="help" style="margin-top:12px">O tema vale para este navegador. A página de acompanhamento do cliente mantém a identidade do restaurante.</div>
+    </div>
+  </div>
+
+  <div class="grid two-even" style="margin-top:16px">
     <div class="card">
       <div class="card-head"><h3>Operação</h3></div>
       <div class="card-body">
@@ -524,6 +680,7 @@ function renderDrawer() {
   }).join("");
 
   const paymentLabel = { pending: "Pendente", confirmed: "Confirmado", refunded: "Estornado" }[order.payment_status] || order.payment_status;
+  const notices = state.data.outbox.filter((message) => message.order_id === order.id);
 
   drawer.innerHTML = `
     <div class="drawer-head">
@@ -560,6 +717,25 @@ function renderDrawer() {
         ${order.payment_method ? `<div class="line"><span class="muted">Forma</span><span>${esc(order.payment_method)}</span></div>` : ""}
         ${order.charge ? `<div class="line"><span class="muted">Cobrança</span><span>${badge(order.charge.status, "charge")}</span></div>
           ${order.charge.copy_paste ? `<div class="field" style="margin-top:8px"><textarea class="textarea" readonly>${esc(order.charge.copy_paste)}</textarea><button class="btn sm" data-action="copy-charge" data-id="${order.id}">${icon("copy", 14)} Copiar código Pix</button></div>` : ""}` : ""}
+      </div>
+
+      <div>
+        <div class="section-label">Acompanhamento</div>
+        ${order.tracking && order.tracking.path ? `
+          <div class="line"><span class="muted">Página do cliente</span><a class="link" href="${order.tracking.path}" target="_blank" rel="noreferrer">Abrir prévia</a></div>
+          <div class="row" style="margin-top:8px"><button class="btn sm" data-action="copy-track" data-id="${order.id}">${icon("copy", 14)} Copiar link</button></div>
+          ${order.tracking.absolute ? "" : `<div class="help">Defina ANOTA_PUBLIC_URL para enviar o link ao cliente.</div>`}
+        ` : `<div class="muted-2" style="font-size:12px">Link indisponível para este pedido.</div>`}
+      </div>
+
+      <div>
+        <div class="section-label">Avisos ao cliente</div>
+        ${notices.length ? notices.map((message) => `
+          <div class="item-row" style="margin-bottom:8px">
+            <div><div class="name">${esc(message.body)}</div><div class="note-line">${esc(message.theme_label)} · ${relative(message.created_at)}</div></div>
+            ${badge(message.status, "outbox")}
+          </div>`).join("") : `<div class="muted-2" style="font-size:12px">Nenhum aviso criado ainda.</div>`}
+        <div class="help">Vão para a fila de Mensagens; prepare e envie no WhatsApp.</div>
       </div>
 
       <div>
@@ -624,6 +800,90 @@ async function run(task, success) {
   }
 }
 
+function applyTheme(id) {
+  if (!THEMES.some((theme) => theme.id === id)) return;
+  document.documentElement.dataset.theme = id;
+  localStorage.setItem("anota.theme", id);
+  render();
+}
+
+async function loadMp(days) {
+  try {
+    const response = await fetch(`/api/mp?days=${days}`, { cache: "no-store" });
+    if (!response.ok) throw new Error("Falha ao carregar Mercado Pago");
+    state.mpDays = days;
+    state.mpData = await response.json();
+    render();
+  } catch (error) {
+    toast(error.message || "Falha ao carregar Mercado Pago", "bad");
+  }
+}
+
+function applyMpFilter() {
+  const term = ($("#mp-search")?.value || "").toLowerCase().trim();
+  state.mpQuery = term;
+  document.querySelectorAll("#mp-table tbody tr[data-linked]").forEach((row) => {
+    const linked = row.dataset.linked === "true";
+    const matchesFilter = state.mpFilter === "all" || (state.mpFilter === "linked" ? linked : !linked);
+    const matchesTerm = !term || (row.dataset.search || "").includes(term);
+    row.style.display = matchesFilter && matchesTerm ? "" : "none";
+  });
+}
+
+function updateBell(unread) {
+  const badge = $("#bell-count");
+  if (!badge) return;
+  if (unread > 0) {
+    badge.textContent = unread > 9 ? "9+" : String(unread);
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function renderNotifications() {
+  const list = $("#notif-list");
+  if (!list) return;
+  if (!state.notifications.length) {
+    list.innerHTML = `<div class="empty">Nenhuma notificação.</div>`;
+    $("#notif-unread").textContent = "";
+    return;
+  }
+  const unread = state.notifications.filter((item) => !item.read_at).length;
+  $("#notif-unread").textContent = unread ? `${unread} não lida(s)` : "tudo lido";
+  list.innerHTML = state.notifications.map((item) => `
+    <div class="notif-item ${item.read_at ? "" : "unread"}">
+      <strong>${esc(item.title)}</strong>
+      <p>${esc(item.body)}</p>
+      <time>${relative(item.created_at)}</time>
+    </div>`).join("");
+}
+
+async function loadNotifications() {
+  try {
+    const response = await fetch("/api/notifications?limit=30", { cache: "no-store" });
+    if (!response.ok) return;
+    const data = await response.json();
+    const fresh = data.items.filter((item) => !state.notifKnown.has(item.id));
+    data.items.forEach((item) => state.notifKnown.add(item.id));
+    state.notifications = data.items;
+    updateBell(data.unread);
+
+    if (state.notifInit && fresh.length) {
+      fresh.slice(0, 3).forEach((item) => {
+        toast(`${item.title} · ${item.body}`, "ok");
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          new Notification(item.title, { body: item.body });
+        }
+      });
+    }
+    state.notifInit = true;
+    if (state.notifOpen) renderNotifications();
+  } catch {
+    /* silencioso: o polling tenta de novo */
+  }
+}
+
 function openOrder(id) {
   state.selected = id;
   renderDrawer();
@@ -652,6 +912,7 @@ async function confirmPayment(id) {
 async function demoFlow() {
   const hasData = state.data && state.data.orders.length > 0;
   if (!hasData) {
+    state.mpData = null;
     await run(() => api("/api/seed", {}), "Demonstração criada");
     return;
   }
@@ -661,6 +922,7 @@ async function demoFlow() {
     confirmLabel: "Recriar",
     danger: true,
     onConfirm: async () => {
+      state.mpData = null;
       await api("/api/demo/reset", {});
       toast("Demonstração recriada", "ok");
       await load();
@@ -688,13 +950,14 @@ document.addEventListener("click", async (event) => {
       await load();
       break;
 
-    case "toggle-theme": {
-      const root = document.documentElement;
-      const next = root.dataset.theme === "dark" ? "light" : "dark";
-      root.dataset.theme = next;
-      localStorage.setItem("anota-theme", next);
+    case "appearance":
+      location.hash = "#/settings";
+      setTimeout(() => document.getElementById("appearance")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
       break;
-    }
+
+    case "set-theme":
+      applyTheme(target.dataset.themeId);
+      break;
 
     case "demo":
       await demoFlow();
@@ -718,9 +981,17 @@ document.addEventListener("click", async (event) => {
       closeDrawer();
       break;
 
-    case "transition":
-      await run(() => api(`/api/orders/${id}/transition`, { to: target.dataset.to }));
+    case "transition": {
+      const to = target.dataset.to;
+      const messages = {
+        out_for_delivery: "Pedido despachado. Aviso criado na fila de Entrega.",
+        delivered: "Pedido entregue. Aviso de pós-venda criado.",
+        ready: "Pedido pronto. Aviso criado na fila de Entrega.",
+        canceled: "Pedido cancelado. Aviso criado na fila de Suporte.",
+      };
+      await run(() => api(`/api/orders/${id}/transition`, { to }), messages[to] || "Status atualizado");
       break;
+    }
 
     case "confirm-payment":
       await confirmPayment(id);
@@ -771,6 +1042,18 @@ document.addEventListener("click", async (event) => {
       break;
     }
 
+    case "copy-track": {
+      const order = state.data.orders.find((item) => item.id === id);
+      if (!order || !order.tracking) {
+        toast("Link indisponível", "bad");
+        break;
+      }
+      const url = order.tracking.absolute || `${location.origin}${order.tracking.path}`;
+      const copied = await copyText(url);
+      toast(copied ? "Link de acompanhamento copiado" : "Não foi possível copiar", copied ? "ok" : "bad");
+      break;
+    }
+
     case "set-mode":
       await run(() => api("/api/payment/policy", { mode: target.dataset.mode }), "Modo atualizado");
       break;
@@ -794,6 +1077,78 @@ document.addEventListener("click", async (event) => {
       await run(() => api("/api/payment/mp", { access_token: token }), "Token salvo");
       break;
     }
+
+    case "mp-sync":
+      state.mpData = null;
+      await run(() => api("/api/mp/sync", { days: state.mpDays }), "Transações sincronizadas");
+      await loadMp(state.mpDays);
+      await loadNotifications();
+      break;
+
+    case "mp-demo":
+      state.mpData = null;
+      await run(() => api("/api/mp/demo", {}), "Exemplo de transações criado");
+      await loadMp(30);
+      break;
+
+    case "mp-simulate":
+      try {
+        await api("/api/mp/simulate", {});
+        toast("Pix recebido (simulação)", "ok");
+        state.mpData = null;
+        await load();
+        await loadMp(30);
+        await loadNotifications();
+      } catch (error) {
+        toast(error.message || "Falha ao simular", "bad");
+      }
+      break;
+
+    case "mp-period":
+      await loadMp(Number(target.dataset.days));
+      break;
+
+    case "mp-filter":
+      state.mpFilter = target.dataset.filter;
+      render();
+      break;
+
+    case "notifications":
+      state.notifOpen = !state.notifOpen;
+      $("#notif-panel").hidden = !state.notifOpen;
+      if (state.notifOpen) {
+        renderNotifications();
+        loadNotifications();
+      }
+      break;
+
+    case "notif-close":
+      state.notifOpen = false;
+      $("#notif-panel").hidden = true;
+      break;
+
+    case "notif-read":
+      try {
+        await api("/api/notifications/read", { all: true });
+        await loadNotifications();
+        if (state.notifOpen) renderNotifications();
+      } catch (error) {
+        toast(error.message || "Falha ao marcar", "bad");
+      }
+      break;
+
+    case "notif-enable":
+      if (typeof Notification === "undefined") {
+        toast("Este navegador não suporta notificações nativas", "bad");
+        break;
+      }
+      try {
+        const permission = await Notification.requestPermission();
+        toast(permission === "granted" ? "Notificações do navegador ativadas" : "Permissão não concedida", permission === "granted" ? "ok" : "bad");
+      } catch {
+        toast("Não foi possível pedir permissão", "bad");
+      }
+      break;
 
     case "modal-cancel":
       closeModal();
@@ -837,6 +1192,10 @@ document.addEventListener("change", async (event) => {
   }
 });
 
+document.addEventListener("input", (event) => {
+  if (event.target && event.target.id === "mp-search") applyMpFilter();
+});
+
 window.addEventListener("hashchange", () => {
   state.view = viewFromHash();
   render();
@@ -855,5 +1214,13 @@ setInterval(() => {
   load();
 }, 20_000);
 
-document.documentElement.dataset.theme = localStorage.getItem("anota-theme") || "dark";
+document.documentElement.dataset.theme = (() => {
+  const stored = localStorage.getItem("anota.theme") || localStorage.getItem("anota-theme");
+  if (THEMES.some((theme) => theme.id === stored)) return stored;
+  return stored === "light" ? "papel" : "grafite";
+})();
+loadNotifications();
+setInterval(() => {
+  if (!document.hidden) loadNotifications();
+}, 4_000);
 load(true);

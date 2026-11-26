@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.2] - 2026-11-26
+
+### Adicionado
+- **Aparência**: seis temas completos (Grafite, Papel, Néon, Sálvia, Terminal, Céu), cada um com paleta, textura/gradiente e tipografia próprios; prévia ao vivo em Ajustes e persistência por navegador.
+- **Painel dedicado do Mercado Pago**: todas as transações Pix da conta (com ou sem pedido), sincronização, períodos de 7/30/90 dias, KPIs (líquido, bruto, taxas, ticket, aprovação, sem vínculo), série de 14 dias, filtros e busca.
+- **Notificações em tempo real de Pix recebido**: poller do companion a cada 10 s, central de notificações com sino, contador, toast e notificação nativa opcional. Primeira importação não dispara enxurrada.
+- **Avisos automáticos ao cliente** por status (pago, em preparo, pronto, saiu para entrega, entregue, cancelado), com previsão e link opcional de acompanhamento.
+- **Página pública de acompanhamento** do pedido (`/track/<token>`), com etapas e atualização automática.
+- Correção do overlay invisível que aplicava desfoque na página inteira.
+
 ## [0.2.0-dev.1] - 2026-11-26
 
 ### Adicionado

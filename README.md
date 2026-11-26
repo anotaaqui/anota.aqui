@@ -62,7 +62,7 @@ python tools/check-invariants.py
 
 ## Estado
 
-`v0.2.0-dev.1`: console do produto funcionando com Pedidos, Cozinha (KDS), Mensagens, Cardápio, Pagamentos e Ajustes. Pagamentos com Mercado Pago e declaração do administrador; servidor MCP em Python. O TS está congelado em `v0.1.0-dev.4`.
+`v0.2.0-dev.2`: console do produto com pedidos, cozinha, mensagens, cardápio, pagamentos, painel do Mercado Pago com notificações de Pix em tempo real, temas de interface e acompanhamento do cliente. Pagamentos com Mercado Pago e declaração do administrador; servidor MCP em Python. O TS está congelado em `v0.1.0-dev.4`.
 
 ```powershell
 cd python

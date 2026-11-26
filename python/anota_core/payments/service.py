@@ -8,6 +8,7 @@ from typing import Any
 
 from ..fsm import OrderTransitionError
 from ..ids import uuid7
+from ..notifications import notify_transition
 from ..orders.repo import confirm_payment, get_order, sha256_text
 from .mercadopago import MercadoPagoClient
 from .settings import (
@@ -181,6 +182,7 @@ def refresh_charge(
             "UPDATE payment_charges SET status = 'approved', fee_cents = COALESCE(?, fee_cents), net_amount_cents = COALESCE(?, net_amount_cents), updated_at = ? WHERE id = ?",
             (result.fee_cents, result.net_cents, now, charge_id),
         )
+        notify_transition(conn, charge["order_id"], "paid_confirmed")
         updated = get_charge(conn, charge_id)
         return {**_charge_public(updated or charge), "order_status": "paid_confirmed"}
 
@@ -249,7 +251,7 @@ def declare_paid(
     if order is None:
         raise ValueError(f"pedido não encontrado: {order_id}")
 
-    return confirm_payment(
+    order = confirm_payment(
         conn,
         order_id,
         amount_cents=order["total_cents"],
@@ -260,3 +262,5 @@ def declare_paid(
         payload_hash=sha256_text(text),
         run_id=run_id,
     )
+    notify_transition(conn, order_id, "paid_confirmed")
+    return order

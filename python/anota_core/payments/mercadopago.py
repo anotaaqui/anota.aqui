@@ -24,6 +24,23 @@ class MercadoPagoError(RuntimeError):
 
 
 @dataclass(frozen=True, slots=True)
+class TransactionResult:
+    provider_payment_id: str
+    status: str
+    status_detail: str | None
+    amount_cents: int
+    fee_cents: int
+    net_cents: int | None
+    currency: str
+    description: str | None
+    external_reference: str | None
+    payer_email: str | None
+    payment_method: str
+    date_created_ms: int | None
+    date_approved_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class ChargeResult:
     provider_payment_id: str
     status: str
@@ -152,6 +169,59 @@ class MercadoPagoClient:
             f"/v1/payments/search?external_reference={urllib.parse.quote(external_reference)}",
         )
         return list(data.get("results") or [])
+
+    def search_pix_transactions(
+        self,
+        begin_ms: int,
+        end_ms: int,
+        *,
+        offset: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[TransactionResult], int]:
+        def stamp(value: int) -> str:
+            tz = timezone(timedelta(hours=-3))
+            return datetime.fromtimestamp(value / 1000, tz).strftime("%Y-%m-%dT%H:%M:%S.000-03:00")
+
+        query = urllib.parse.urlencode(
+            {
+                "sort": "date_created",
+                "criteria": "desc",
+                "range": "date_created",
+                "begin_date": stamp(begin_ms),
+                "end_date": stamp(end_ms),
+                "payment_method_id": "pix",
+                "limit": limit,
+                "offset": offset,
+            }
+        )
+        data = self._request("GET", f"/v1/payments/search?{query}")
+        results = [self._to_transaction(item) for item in data.get("results") or []]
+        total = int((data.get("paging") or {}).get("total") or len(results))
+        return results, total
+
+    @staticmethod
+    def _to_transaction(data: dict[str, Any]) -> TransactionResult:
+        fees = data.get("fee_details") or []
+        fee_cents = int(round(sum(float(item.get("amount") or 0) for item in fees) * 100))
+        net = (data.get("transaction_details") or {}).get("net_received_amount")
+        amount = data.get("transaction_amount")
+        method = (data.get("payment_method") or {}).get("id") or "pix"
+        payer = (data.get("payer") or {}).get("email")
+        return TransactionResult(
+            provider_payment_id=str(data.get("id")),
+            status=str(data.get("status") or "unknown"),
+            status_detail=data.get("status_detail"),
+            amount_cents=int(round(float(amount) * 100)) if amount is not None else 0,
+            fee_cents=fee_cents,
+            net_cents=int(round(float(net) * 100)) if net is not None else None,
+            currency=str(data.get("currency_id") or "BRL"),
+            description=data.get("description"),
+            external_reference=data.get("external_reference"),
+            payer_email=payer,
+            payment_method=str(method),
+            date_created_ms=_epoch_ms(data.get("date_created")),
+            date_approved_ms=_epoch_ms(data.get("date_approved")),
+        )
 
     @staticmethod
     def _to_charge(data: dict[str, Any]) -> ChargeResult:

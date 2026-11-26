@@ -15,13 +15,13 @@ describe("db", () => {
     ]);
 
     const version = db.query("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number };
-    expect(version.v).toBe(2);
+    expect(version.v).toBe(5);
     db.close();
   });
 
   test("migrar duas vezes é no-op", () => {
     const db = openDb(":memory:");
-    expect(migrate(db)).toBe(2);
+    expect(migrate(db)).toBe(5);
     expect(migrate(db)).toBe(0);
     db.close();
   });
