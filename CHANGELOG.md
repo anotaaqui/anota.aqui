@@ -5,6 +5,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.5] - 2026-11-26
+
+### Corrigido
+- Botão **Copiar dados** do recibo de Pix: fallback para `execCommand` e limite de espera quando a área de transferência não responde, com aviso claro ao operador.
+
 ## [0.2.0-dev.4] - 2026-11-26
 
 ### Adicionado
