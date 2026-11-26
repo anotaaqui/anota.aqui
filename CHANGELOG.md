@@ -5,6 +5,14 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.14] - 2026-11-26
+
+### Adicionado
+- **Logo centralizada no topo** da landing page: símbolo + wordmark “anota.aqui” em tamanho grande, com a tagline *local-first · código aberto*, antes da faixa de diferenciais.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; site sem termos, planos ou demonstração; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.13] - 2026-11-26
 
 ### Alterado
