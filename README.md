@@ -62,4 +62,4 @@ python tools/check-invariants.py
 
 ## Estado
 
-F1 concluído: banco, FSM, pedidos, caixa de saída, servidor MCP e native host, com 48 testes e dois binários verificáveis. F2 (console da extensão e KDS) é o próximo bloco.
+F1 concluído em TypeScript (congelado em `v0.1.0-dev.4`) e **em migração para Python** (ADR 0011) para facilitar supervisão e evolução. O domínio puro já tem paridade: 28 testes verdes em `python/`.

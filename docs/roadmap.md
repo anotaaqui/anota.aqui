@@ -1,5 +1,14 @@
 # Roadmap
 
+## Migração de runtime (Python)
+
+- [x] ADR 0011 e congelamento do TS em `v0.1.0-dev.4`
+- [x] Domínio puro portado (IDs, dinheiro, FSM) — 28 testes verdes
+- [ ] Banco, migrações e repositórios
+- [ ] Serviço de composição, MCP e native host
+- [ ] Empacotamento (PyInstaller) e instalador sem Bun
+- [ ] Remover TS após paridade e taguear `v0.2.0`
+
 ## F0 — Spikes (em andamento)
 
 - [x] Fundação do repositório e versionamento

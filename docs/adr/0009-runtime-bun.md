@@ -1,6 +1,6 @@
 # ADR 0009 — Bun como runtime do companion
 
-**Status:** aceito
+**Status:** substituído pela ADR 0011 (Python)
 
 ## Contexto
 
