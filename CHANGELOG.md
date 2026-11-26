@@ -5,6 +5,12 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.6] - 2026-11-26
+
+### Alterado
+- Site e documentos legais passam a usar o contato oficial **zionfmbrasil@gmail.com**, sem endereços no domínio do produto.
+- Cobrança Pix usa e-mail de pagador válido por padrão, em vez de domínio interno, para não falhar na validação do Mercado Pago.
+
 ## [0.2.0-dev.5] - 2026-11-26
 
 ### Corrigido

@@ -151,7 +151,7 @@ class MercadoPagoClient:
             "description": description,
             "payment_method_id": "pix",
             "external_reference": external_reference,
-            "payer": {"email": payer_email or f"pedido-{external_reference}@anota.local"},
+            "payer": {"email": payer_email or "zionfmbrasil@gmail.com"},
         }
         if expires_in_minutes > 0:
             tz = timezone(timedelta(hours=-3))
