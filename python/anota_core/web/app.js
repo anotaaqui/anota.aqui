@@ -159,6 +159,7 @@ const VIEW_META = {
   orders: ["Pedidos", "Acompanhe e avance cada pedido."],
   kitchen: ["Cozinha", "Produção em tempo real, por etapa."],
   messages: ["Mensagens", "Leitura, triagem e caixa de saída do WhatsApp."],
+  indicators: ["Indicadores", "Atendimento, horários, cozinha e entrega em números."],
   menu: ["Cardápio", "Categorias, itens e setores de produção."],
   payments: ["Pagamentos", "Manual com declaração do administrador ou Mercado Pago."],
   mp: ["Mercado Pago", "Transações Pix da conta, independentes dos pedidos."],
@@ -170,6 +171,7 @@ const ICONS = {
   orders: '<path d="M7 3h10a2 2 0 0 1 2 2v16l-4-2-3 2-3-2-4 2V5a2 2 0 0 1 2-2Z"/><path d="M9 8h6M9 12h6"/>',
   kitchen: '<path d="M4 20h16"/><path d="M6 20V9a6 6 0 0 1 12 0v11"/><path d="M9 20v-6M15 20v-6"/>',
   messages: '<path d="M4 5h16v11H8l-4 4V5Z"/>',
+  indicators: '<path d="M4 20V11M10 20V4M16 20v-7M22 20H2"/>',
   menu: '<path d="M4 5h16M4 12h16M4 19h10"/>',
   payments: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18"/>',
   settings: '<path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>',
@@ -310,6 +312,9 @@ const state = {
   kc: { url: "", preview: null },
   notifications: [],
   printers: [],
+  indicators: null,
+  indicatorDays: 30,
+  indicatorLoading: false,
   notifKnown: new Set(),
   notifOpen: false,
   notifInit: false,
@@ -557,7 +562,7 @@ function render() {
   $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" || data.expenses.month_count ? "" : "none";
   $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
 
-  const views = { overview, orders, kitchen, messages, menu, payments, mp, settings };
+  const views = { overview, orders, kitchen, messages, indicators, menu, payments, mp, settings };
   const messageBox = state.view === "messages" ? document.querySelector(".wa-messages") : null;
   const stickToBottom = messageBox
     ? messageBox.scrollHeight - messageBox.scrollTop - messageBox.clientHeight < 48
@@ -575,6 +580,7 @@ function render() {
     else applyMpFilter();
   }
   applyKitchenMode();
+  if (state.view === "indicators") ensureIndicators();
 }
 
 function kpi(label, value, sub, iconName) {
@@ -735,6 +741,109 @@ function ticket(order, action, tolerance = 25) {
       <span class="total">${money(order.total_cents)}</span>
       <div class="row">${pickup}${primary}<button class="btn sm ghost" data-action="open-order" data-id="${order.id}">Ver</button></div>
     </div>
+  </div>`;
+}
+
+async function loadIndicators(days = state.indicatorDays) {
+  if (state.indicatorLoading) return;
+  state.indicatorLoading = true;
+  try {
+    const response = await fetch(`/api/indicators?days=${encodeURIComponent(days)}`, {
+      cache: "no-store",
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Falha ao carregar indicadores");
+    state.indicators = data;
+    state.indicatorDays = days;
+    render();
+  } catch (error) {
+    toast(error.message || "Falha ao carregar indicadores", "bad");
+  } finally {
+    state.indicatorLoading = false;
+  }
+}
+
+function ensureIndicators() {
+  if (!state.indicators || state.indicators.period_days !== state.indicatorDays) {
+    loadIndicators(state.indicatorDays);
+  }
+}
+
+function timingCard(title, data, key) {
+  const item = data ? data[key] : null;
+  return `<div class="card timing-card">
+    <span class="kpi-label">${esc(title)}</span>
+    ${item
+      ? `<strong>#${item.number}</strong><span class="muted">${esc(item.customer)}</span><b>${item.minutes} min</b>`
+      : `<span class="muted-2">Sem dados no período.</span>`}
+  </div>`;
+}
+
+function indicators() {
+  const k = state.indicators;
+  const period = [7, 30, 90].map((days) => `<button class="chip ${state.indicatorDays === days ? "active" : ""}" data-action="indicator-period" data-days="${days}">${days} dias</button>`).join("");
+  if (!k) {
+    return `
+    <div class="page-head"><div><h2>Indicadores</h2><p>Atendimento, horários, cozinha e entrega em números.</p></div></div>
+    <div class="toolbar">${period}</div>
+    <div class="card"><div class="empty"><strong>Carregando indicadores</strong>Calculando o período.</div></div>`;
+  }
+  const s = k.sentiment;
+  const maxHour = Math.max(...k.peak.hourly, 1);
+  const top = k.peak.top.length
+    ? k.peak.top.map((item) => `${item.label} (${item.count})`).join(" · ")
+    : "Sem pedidos no período";
+  return `
+  <div class="page-head"><div><h2>Indicadores</h2><p>Últimos ${k.period_days} dias · ${k.orders.total} pedido(s).</p></div></div>
+  <div class="toolbar">${period}</div>
+  <div class="grid kpis">
+    ${kpi("Detratores", count(s.negative), `${s.negative_pct}% das mensagens`, "info")}
+    ${kpi("Elogios", count(s.positive), `${s.positive_pct}% das mensagens`, "check")}
+    ${kpi("Neutros", count(s.neutral), `${s.neutral_pct}% das mensagens`, "messages")}
+    ${kpi("Pedidos", count(k.orders.total), `${k.orders.delivered} entregues`, "orders")}
+    ${kpi("Cozinha", `${k.kitchen.average_minutes} min`, `${k.kitchen.on_time_pct}% no prazo`, "kitchen")}
+    ${kpi("Entrega", `${k.delivery.average_minutes} min`, `${k.delivery.on_time_pct}% no prazo`, "clock")}
+  </div>
+
+  <div class="grid two-even" style="margin-bottom:16px">
+    <div class="card">
+      <div class="card-head"><h3>Sentimento no atendimento</h3><span class="hint">${s.total} mensagem(ns) de clientes</span></div>
+      <div class="card-body">
+        <div class="sentiment-bar">
+          <span class="positive" style="width:${s.positive_pct}%"></span>
+          <span class="neutral" style="width:${s.neutral_pct}%"></span>
+          <span class="negative" style="width:${s.negative_pct}%"></span>
+        </div>
+        <div class="sentiment-legend">
+          <span><i class="dot positive"></i>Elogios ${s.positive}</span>
+          <span><i class="dot neutral"></i>Neutros ${s.neutral}</span>
+          <span><i class="dot negative"></i>Detratores ${s.negative}</span>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Horários de maior pedido</h3><span class="hint">${esc(top)}</span></div>
+      <div class="card-body">
+        <div class="hour-chart">
+          ${k.peak.hourly.map((value, hour) => `<div class="hour-col" title="${hour}h: ${value} pedido(s)"><div class="hour-bar" style="height:${Math.max(4, Math.round((value / maxHour) * 100))}%"></div><span>${hour}</span></div>`).join("")}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid three-even" style="margin-bottom:16px">
+    ${timingCard("Pedido mais rápido", k.total_time, "fastest")}
+    ${timingCard("Pedido mais demorado", k.total_time, "slowest")}
+    ${timingCard("Cozinha mais rápida", k.kitchen, "fastest")}
+    ${timingCard("Cozinha mais demorada", k.kitchen, "slowest")}
+    ${timingCard("Entrega mais rápida", k.delivery, "fastest")}
+    ${timingCard("Entrega mais demorada", k.delivery, "slowest")}
+  </div>
+
+  <div class="grid three-even">
+    <div class="card"><span class="kpi-label">Faturamento no período</span><strong class="kpi-value">${money(k.orders.revenue_cents)}</strong><span class="kpi-sub">Ticket médio ${money(k.orders.average_ticket_cents)}</span></div>
+    <div class="card"><span class="kpi-label">Pedidos entregues</span><strong class="kpi-value">${count(k.orders.delivered)}</strong><span class="kpi-sub">${count(k.orders.canceled)} cancelado(s)</span></div>
+    <div class="card"><span class="kpi-label">Média de tempo total</span><strong class="kpi-value">${k.total_time.average_minutes} min</strong><span class="kpi-sub">Criação até entrega/retirada</span></div>
   </div>`;
 }
 
@@ -3449,6 +3558,13 @@ document.addEventListener("click", async (event) => {
 
     case "mp-period":
       await loadMp(Number(target.dataset.days));
+      break;
+
+    case "indicator-period":
+      state.indicatorDays = Number(target.dataset.days) || 30;
+      state.indicators = null;
+      render();
+      await loadIndicators(state.indicatorDays);
       break;
 
     case "mp-filter":

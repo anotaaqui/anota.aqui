@@ -25,6 +25,7 @@ from ..ai import menu as ai_menu
 from ..ai import settings as ai_settings
 from ..ai import worker as ai_worker
 from ..ai.settings import AIError
+from ..analytics import kpis as analytics_kpis
 from ..catalog import assistant as menu_assistant
 from ..catalog import kicardapio
 from ..catalog.assistant import MenuAssistantError
@@ -1342,6 +1343,20 @@ class Handler(BaseHTTPRequestHandler):
             conn = _conn()
             try:
                 self._json(200, mp_panel.stats(conn, days=days))
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": str(error)})
+            finally:
+                conn.close()
+            return
+        if parsed.path == "/api/indicators":
+            params = urllib.parse.parse_qs(parsed.query)
+            try:
+                days = int(params.get("days", ["30"])[0])
+            except ValueError:
+                days = 30
+            conn = _conn()
+            try:
+                self._json(200, analytics_kpis.sector_kpis(conn, days=days))
             except Exception as error:  # noqa: BLE001
                 self._json(500, {"error": str(error)})
             finally:

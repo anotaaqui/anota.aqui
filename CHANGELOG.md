@@ -5,6 +5,19 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.29] - 2026-11-26
+
+### Adicionado
+- **Painel Indicadores** com períodos de 7, 30 e 90 dias.
+- Detratores, elogios e neutros a partir do sentimento das mensagens de clientes.
+- Horários de maior pedido com gráfico de 24 horas e destaque dos picos.
+- Média de tempo de cozinha, média de entrega e média de tempo total do pedido.
+- Pedido mais rápido e mais demorado; cozinha mais rápida e mais lenta; entrega mais rápida e mais lenta.
+- Percentual de cozinha e entrega dentro da tolerância, faturamento, ticket médio, entregues e cancelados.
+
+### Verificação
+- 151 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.28] - 2026-11-26
 
 ### Adicionado

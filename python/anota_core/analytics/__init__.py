@@ -1,0 +1,1 @@
+"""Indicadores do setor."""
