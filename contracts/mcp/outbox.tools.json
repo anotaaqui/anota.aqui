@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "anota.aqui MCP — tools da caixa de saida",
+  "version": "0.1.0-dev.1",
+  "note": "Nenhuma tool deste contrato envia mensagem. A unica capacidade de saida e whatsapp.compose (copiar + inserir).",
+  "tools": [
+    {
+      "name": "outbox.enqueue",
+      "description": "Cria um item na caixa de saida de um tema. O agente pode enfileirar; nao pode compor nem enviar.",
+      "sideEffects": "write",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["theme", "customer_id", "body"],
+        "properties": {
+          "theme": { "type": "string", "enum": ["pedido", "pagamento", "producao", "entrega", "suporte", "posvenda"] },
+          "customer_id": { "type": "string" },
+          "order_id": { "type": "string" },
+          "template_id": { "type": "string" },
+          "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "priority": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "run_id": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["item_id", "status"],
+        "properties": {
+          "item_id": { "type": "string" },
+          "status": { "type": "string", "enum": ["queued"] }
+        }
+      }
+    },
+    {
+      "name": "outbox.list",
+      "description": "Lista itens da caixa, opcionalmente por tema e status. 'nao respondida' = queued + blocked.",
+      "sideEffects": "read",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "theme": { "type": "string", "enum": ["pedido", "pagamento", "producao", "entrega", "suporte", "posvenda"] },
+          "status": { "type": "string", "enum": ["queued", "inserting", "inserted", "sent", "blocked", "canceled", "expired"] },
+          "customer_id": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "theme", "customer_id", "status", "body", "created_at"],
+              "properties": {
+                "id": { "type": "string" },
+                "theme": { "type": "string" },
+                "customer_id": { "type": "string" },
+                "order_id": { "type": ["string", "null"] },
+                "status": { "type": "string" },
+                "priority": { "type": "integer" },
+                "body": { "type": "string" },
+                "blocked_reason": { "type": ["string", "null"] },
+                "created_at": { "type": "integer" },
+                "inserted_at": { "type": ["integer", "null"] },
+                "sent_at": { "type": ["integer", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "outbox.edit",
+      "description": "Edita o corpo de um item ainda nao despachado (queued).",
+      "sideEffects": "write",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "body"],
+        "properties": {
+          "item_id": { "type": "string" },
+          "body": { "type": "string", "minLength": 1, "maxLength": 4000 }
+        }
+      }
+    },
+    {
+      "name": "outbox.cancel",
+      "description": "Descarta um item. Nao afeta mensagens ja inseridas.",
+      "sideEffects": "write",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "reason"],
+        "properties": {
+          "item_id": { "type": "string" },
+          "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
+        }
+      }
+    },
+    {
+      "name": "whatsapp.compose",
+      "description": "Copia o corpo para o clipboard e insere no campo da conversa do cliente. NUNCA envia. Exige gesto humano na interface.",
+      "sideEffects": "ui",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id"],
+        "properties": {
+          "item_id": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["state"],
+        "properties": {
+          "state": { "type": "string", "enum": ["inserted", "blocked"] },
+          "copied": { "type": "boolean" },
+          "inserted": { "type": "boolean" },
+          "reason": {
+            "type": "string",
+            "enum": ["tab_missing", "not_logged_in", "chat_not_found", "wrong_chat", "composer_not_empty", "insert_failed", "timeout", "theme_locked", "already_inserted"]
+          }
+        }
+      }
+    },
+    {
+      "name": "whatsapp.mark_sent",
+      "description": "Marca um item inserido como enviado. Fonte da verdade e a acao humana; 'observed' e conveniencia.",
+      "sideEffects": "write",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id", "evidence"],
+        "properties": {
+          "item_id": { "type": "string" },
+          "evidence": { "type": "string", "enum": ["manual", "observed"] }
+        }
+      }
+    },
+    {
+      "name": "whatsapp.observe_sent",
+      "description": "Leitura best-effort: detecta bolha de saida nova apos inserted_at. Read-only, nunca interage.",
+      "sideEffects": "read",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item_id"],
+        "properties": {
+          "item_id": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["detected"],
+        "properties": {
+          "detected": { "type": "boolean" },
+          "outbound_count": { "type": "integer" },
+          "last_outbound_at": { "type": ["integer", "null"] }
+        }
+      }
+    },
+    {
+      "name": "themes.list",
+      "description": "Lista temas com contagem de nao respondidas e SLA.",
+      "sideEffects": "read",
+      "inputSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "outputSchema": {
+        "type": "object",
+        "required": ["themes"],
+        "properties": {
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["slug", "name", "sla_minutes", "unanswered"],
+              "properties": {
+                "slug": { "type": "string" },
+                "name": { "type": "string" },
+                "sla_minutes": { "type": "integer" },
+                "insert_allowed": { "type": "boolean" },
+                "unanswered": { "type": "integer" }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
