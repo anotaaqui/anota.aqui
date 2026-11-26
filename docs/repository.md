@@ -1,6 +1,6 @@
 # Repositório
 
-- **URL:** https://github.com/zionfm/anota-aqui
+- **URL:** https://github.com/zionfm/anota.aqui
 - **Visibilidade:** privado por enquanto
 - **Branch principal:** `main`
 - **Licença:** MIT (`LICENSE`)
@@ -55,8 +55,8 @@ Se um token aparecer em commit, issue, print ou chat: rotacione no provedor, rem
 ## Clonar
 
 ```powershell
-git clone https://github.com/zionfm/anota-aqui.git
-cd anota-aqui
+git clone https://github.com/zionfm/anota.aqui.git
+cd anota.aqui
 ```
 
 O repositório é privado; o clone exige autenticação do GitHub.

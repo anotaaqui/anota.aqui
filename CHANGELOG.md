@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.16] - 2026-11-26
+
+### Alterado
+- Repositório renomeado no GitHub para **`zionfm/anota.aqui`**. Remote local e documentação apontam para a nova URL; links antigos são redirecionados pelo GitHub.
+- Identificadores técnicos permanecem estáveis: ID da extensão `anota-aqui@local`, XPI `anota-aqui.xpi` e native host `anota_aqui`.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.15] - 2026-11-26
 
 ### Adicionado
