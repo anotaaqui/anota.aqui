@@ -5,6 +5,21 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.28] - 2026-11-26
+
+### Adicionado
+- **Vínculo manual de Pix**: o modal mostra pedidos com o mesmo valor e permite vincular e confirmar a fatura.
+- **Conferência de pagamento** no modal: cliente conhecido, pedido em aberto, valor esperado e Pix recebido.
+- **Alerta vermelho de valor divergente** quando o Pix é a menor ou a maior que o pedido; a confirmação fica bloqueada.
+- **Perfil de formas de pagamento do cliente** (schema 13): Pix, dinheiro e cartão são acumulados sem excluir os anteriores.
+- Vínculo automático de Pix por pagador reconhecido, desligado por padrão para não confirmar sem revisão.
+- **Impressão automática da comanda da cozinha** ao pedido entrar em Novos, com seleção de impressora, cópias e largura.
+- Comanda em fila e aviso no console quando não há impressora; botão de reimpressão no pedido.
+- **Alertas de tempo da cozinha e da entrega**: 25 e 30 minutos por padrão, configuráveis, com cartões vermelhos, banner, balões e som opcional.
+
+### Verificação
+- 150 testes Python, build do console e invariantes verdes. Schema 13.
+
 ## [0.2.0-dev.27] - 2026-11-26
 
 ### Corrigido

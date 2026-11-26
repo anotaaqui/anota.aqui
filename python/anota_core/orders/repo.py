@@ -165,47 +165,71 @@ def confirm_payment(
     if order is None:
         raise ValueError(f"pedido não encontrado: {order_id}")
 
-    evidence = PaymentEvidence(source, True, amount_cents) if actor == "provider" else None
-    # Pedido em rascunho/orçado também pode ser pago: o Pix pode ser confirmado
-    # antes de o atendente iniciar o preparo. A máquina de estados é percorrida
-    # até "aguardando pagamento" antes da confirmação.
-    projected_status = (
-        "awaiting_payment" if order["status"] in ("draft", "quoted") else order["status"]
+    in_place = order["status"] in (
+        "paid_confirmed",
+        "dispatched",
+        "in_production",
+        "ready",
+        "out_for_delivery",
+        "delivered",
+        "picked_up",
     )
-    context = OrderContext(
-        status=projected_status,  # type: ignore[arg-type]
-        payment_status=order["payment_status"],
-        actor=actor,  # type: ignore[arg-type]
-        evidence=evidence,
-        expected_total_cents=order["total_cents"],
-    )
-    assert_transition(context, "paid_confirmed")
+    if in_place and order["payment_status"] == "confirmed":
+        return order
 
-    if actor != "provider" and amount_cents > order["total_cents"]:
-        raise ValueError(f"pagamento maior que o total ({amount_cents} > {order['total_cents']})")
+    if in_place:
+        # Pedido já aceito/em produção: confirma o pagamento sem mudar a etapa.
+        if amount_cents != order["total_cents"]:
+            raise ValueError(
+                f"pagamento não confere com o total ({amount_cents} != {order['total_cents']})"
+            )
+    else:
+        evidence = (
+            PaymentEvidence(source, True, amount_cents) if actor == "provider" else None
+        )
+        # Pedido em rascunho/orçado também pode ser pago: o Pix pode ser
+        # confirmado antes de o atendente iniciar o preparo. A máquina de
+        # estados é percorrida até "aguardando pagamento".
+        projected_status = (
+            "awaiting_payment" if order["status"] in ("draft", "quoted") else order["status"]
+        )
+        context = OrderContext(
+            status=projected_status,  # type: ignore[arg-type]
+            payment_status=order["payment_status"],
+            actor=actor,  # type: ignore[arg-type]
+            evidence=evidence,
+            expected_total_cents=order["total_cents"],
+        )
+        assert_transition(context, "paid_confirmed")
 
-    if order["status"] in ("draft", "quoted"):
-        if order["status"] == "draft":
+        if actor != "provider" and amount_cents > order["total_cents"]:
+            raise ValueError(
+                f"pagamento maior que o total ({amount_cents} > {order['total_cents']})"
+            )
+
+        if order["status"] in ("draft", "quoted"):
+            if order["status"] == "draft":
+                transition_order(
+                    conn,
+                    order_id,
+                    "quoted",
+                    actor="system",
+                    actor_ref="pagamento confirmado",
+                )
             transition_order(
                 conn,
                 order_id,
-                "quoted",
+                "awaiting_payment",
                 actor="system",
                 actor_ref="pagamento confirmado",
             )
-        transition_order(
-            conn,
-            order_id,
-            "awaiting_payment",
-            actor="system",
-            actor_ref="pagamento confirmado",
-        )
-        refreshed = get_order(conn, order_id)
-        if refreshed is None:
-            raise RuntimeError("pedido não encontrado após preparar pagamento")
-        order = refreshed
+            refreshed = get_order(conn, order_id)
+            if refreshed is None:
+                raise RuntimeError("pedido não encontrado após preparar pagamento")
+            order = refreshed
 
     now = _now()
+    target_status = order["status"] if in_place else "paid_confirmed"
     with transaction(conn):
         conn.execute(
             """
@@ -219,13 +243,13 @@ def confirm_payment(
             ),
         )
         conn.execute(
-            "UPDATE orders SET status = 'paid_confirmed', payment_status = 'confirmed', payment_method = ?, updated_at = ? WHERE id = ?",
-            (method, now, order_id),
+            "UPDATE orders SET status = ?, payment_status = 'confirmed', payment_method = ?, updated_at = ? WHERE id = ?",
+            (target_status, method, now, order_id),
         )
         conn.execute(
             """INSERT INTO order_events (id, order_id, from_status, to_status, actor, actor_ref, run_id, ts)
-               VALUES (?, ?, ?, 'paid_confirmed', ?, ?, ?, ?)""",
-            (uuid7(now), order_id, order["status"], actor, actor_ref, run_id, now),
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (uuid7(now), order_id, order["status"], target_status, actor, actor_ref, run_id, now),
         )
         conn.execute(
             """INSERT INTO payment_events
@@ -241,6 +265,13 @@ def confirm_payment(
     updated = get_order(conn, order_id)
     if updated is None:
         raise RuntimeError("pedido não encontrado após pagamento")
+    # Comanda automática da cozinha ao entrar em "Novos".
+    try:
+        from ..printing import service as printing
+
+        printing.on_order_new(conn, order_id)
+    except Exception:  # noqa: BLE001
+        pass
     # O pedido fica em "Novos". A cozinha ou o atendente inicia o preparo.
     return updated
 

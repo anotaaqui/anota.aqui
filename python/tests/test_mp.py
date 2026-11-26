@@ -1,9 +1,12 @@
+from datetime import datetime
+
+from anota_core.customers import payment_methods
 from anota_core.db import make_test_db
-from anota_core.orders.repo import create_order
+from anota_core.orders.repo import create_order, get_order
 from anota_core.outbox.repo import ensure_customer
 from anota_core.payments import mp
 from anota_core.payments.mercadopago import MercadoPagoClient
-from anota_core.payments.settings import configure_mercadopago
+from anota_core.payments.settings import configure_mercadopago, set_auto_link_pix
 
 
 class FakeMercadoPago:
@@ -57,6 +60,31 @@ class FakeMercadoPago:
         }
 
 
+class FakeStaticPix:
+    def __init__(self, amount_cents: int = 1000, payer: dict | None = None) -> None:
+        self.amount_cents = amount_cents
+        self.payer = payer
+
+    def __call__(self, method, url, body, headers):
+        assert "payments/search" in url
+        now = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        return 200, {
+            "paging": {"total": 1, "limit": 50, "offset": 0},
+            "results": [
+                {
+                    "id": "mp_static",
+                    "status": "approved",
+                    "transaction_amount": self.amount_cents / 100,
+                    "fee_details": [],
+                    "date_created": now,
+                    "date_approved": now,
+                    "payment_method": {"id": "pix"},
+                    "payer": self.payer or {},
+                }
+            ],
+        }
+
+
 def setup():
     conn = make_test_db()
     customer = ensure_customer(conn, "+55 11 99999-0000", "Joao")
@@ -68,6 +96,192 @@ def setup():
     )
     configure_mercadopago(conn, access_token="TEST-1234567890")
     return conn, order
+
+
+def test_pix_estatico_sem_vinculo_fica_para_vinculo_manual() -> None:
+    conn = make_test_db()
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Joao")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 1000, "qty": 1}],
+    )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'pix_static' WHERE id = ?", (order["id"],)
+    )
+    configure_mercadopago(conn, access_token="TEST-1234567890")
+    fake = FakeStaticPix(1000)
+    client = MercadoPagoClient("TEST-1234567890", transport=fake)
+
+    result = mp.sync(conn, days=1, client=client)
+    assert result["linked"] == 0
+    assert get_order(conn, order["id"])["status"] == "draft"
+    candidates = mp.candidates(conn, "mp_static")
+    assert [candidate["id"] for candidate in candidates] == [order["id"]]
+
+    updated = mp.link_transaction(conn, "mp_static", order["id"])
+    assert updated["status"] == "paid_confirmed"
+    assert updated["payment_status"] == "confirmed"
+    assert updated["payment_method"] == "pix_static"
+    linked = conn.execute(
+        "SELECT order_id FROM mp_transactions WHERE id = 'mp_static'"
+    ).fetchone()
+    assert linked["order_id"] == order["id"]
+    payments = conn.execute(
+        "SELECT method, amount_cents, status FROM payments WHERE order_id = ?",
+        (order["id"],),
+    ).fetchall()
+    assert [(row["method"], row["amount_cents"], row["status"]) for row in payments] == [
+        ("pix_static", 1000, "confirmed")
+    ]
+
+    methods = payment_methods.methods_for_customer(conn, customer["id"])
+    assert [method["method"] for method in methods] == ["pix_static"]
+
+    again = mp.sync(conn, days=1, client=client)
+    assert again["linked"] == 0
+    assert get_order(conn, order["id"])["payment_status"] == "confirmed"
+    conn.close()
+
+
+def test_contexto_alerta_pix_a_menor() -> None:
+    conn = make_test_db()
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Ana")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 1200, "qty": 1}],
+    )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'pix_static' WHERE id = ?", (order["id"],)
+    )
+    payment_methods.remember(
+        conn,
+        customer["id"],
+        "pix_static",
+        provider="mercadopago",
+        payer_id="1000000001",
+        payer_document="12345678909",
+    )
+    configure_mercadopago(conn, access_token="TEST-1234567890")
+    payer = {
+        "email": "cliente@exemplo.com",
+        "first_name": "Ana",
+        "last_name": "Prado",
+        "id": "1000000001",
+        "identification": {"type": "CPF", "number": "12345678909"},
+    }
+    client = MercadoPagoClient(
+        "TEST-1234567890", transport=FakeStaticPix(1000, payer=payer)
+    )
+    mp.sync(conn, days=1, client=client)
+
+    context = mp.payment_context(conn, "mp_static")
+    anomaly = context["anomaly"]
+    assert anomaly is not None
+    assert anomaly["type"] == "underpaid"
+    assert anomaly["expected_cents"] == 1200
+    assert anomaly["paid_cents"] == 1000
+    assert anomaly["difference_cents"] == 200
+    assert anomaly["order"]["number"] == order["number"]
+
+    try:
+        mp.link_transaction(conn, "mp_static", order["id"])
+    except ValueError as error:
+        assert "não confere" in str(error)
+    else:
+        raise AssertionError("não deveria vincular valor divergente")
+    conn.close()
+
+
+def test_contexto_alerta_pix_a_maior() -> None:
+    conn = make_test_db()
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Ana")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 800, "qty": 1}],
+    )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'pix_static' WHERE id = ?", (order["id"],)
+    )
+    payment_methods.remember(
+        conn,
+        customer["id"],
+        "pix_static",
+        provider="mercadopago",
+        payer_id="1000000001",
+        payer_document="12345678909",
+    )
+    configure_mercadopago(conn, access_token="TEST-1234567890")
+    payer = {
+        "email": "cliente@exemplo.com",
+        "id": "1000000001",
+        "identification": {"type": "CPF", "number": "12345678909"},
+    }
+    client = MercadoPagoClient(
+        "TEST-1234567890", transport=FakeStaticPix(1000, payer=payer)
+    )
+    mp.sync(conn, days=1, client=client)
+
+    context = mp.payment_context(conn, "mp_static")
+    anomaly = context["anomaly"]
+    assert anomaly is not None
+    assert anomaly["type"] == "overpaid"
+    assert anomaly["expected_cents"] == 800
+    assert anomaly["paid_cents"] == 1000
+    assert anomaly["difference_cents"] == 200
+    conn.close()
+
+
+def test_sync_reconhece_cliente_por_dados_do_pagador() -> None:
+    conn = make_test_db()
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Ana")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 1000, "qty": 1}],
+    )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'cash' WHERE id = ?", (order["id"],)
+    )
+    payment_methods.remember(conn, customer["id"], "cash")
+    payment_methods.remember(
+        conn,
+        customer["id"],
+        "pix_static",
+        provider="mercadopago",
+        payer_id="1000000001",
+        payer_document="12345678909",
+        payer_email="cliente@exemplo.com",
+    )
+    configure_mercadopago(conn, access_token="TEST-1234567890")
+    set_auto_link_pix(conn, True)
+    payer = {
+        "email": "cliente@exemplo.com",
+        "first_name": "Ana",
+        "last_name": "Prado",
+        "id": "1000000001",
+        "identification": {"type": "CPF", "number": "12345678909"},
+        "phone": {"area_code": "11", "number": "988887777"},
+    }
+    client = MercadoPagoClient(
+        "TEST-1234567890", transport=FakeStaticPix(1000, payer=payer)
+    )
+
+    result = mp.sync(conn, days=1, client=client)
+    assert result["linked"] == 1
+    updated = get_order(conn, order["id"])
+    assert updated["status"] == "paid_confirmed"
+    assert updated["payment_status"] == "confirmed"
+    assert updated["payment_method"] == "pix_static"
+    methods = payment_methods.methods_for_customer(conn, customer["id"])
+    assert {method["method"] for method in methods} == {"cash", "pix_static"}
+    conn.close()
 
 
 def test_sync_importa_e_vincula_pedido() -> None:

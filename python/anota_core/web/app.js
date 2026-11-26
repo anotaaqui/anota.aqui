@@ -71,6 +71,7 @@ const OUTBOX = {
 const THEME = { pedido: "Pedido", pagamento: "Pagamento", producao: "Produção", entrega: "Entrega", suporte: "Suporte", posvenda: "Pós-venda" };
 const CHANNEL = { whatsapp: "WhatsApp", panel: "Painel", qr: "QR Code", phone: "Telefone" };
 const METHOD = { pix_static: "Pix", cash: "Dinheiro", card: "Cartão", stripe: "Cartão online" };
+const PRINT = { queued: "Na fila", printing: "Imprimindo", printed: "Impressa", failed: "Falhou", canceled: "Cancelada" };
 const ACTOR = { human: "Humano", agent: "Agente", provider: "Mercado Pago", system: "Sistema" };
 const MODE = { manual: "Manual", mercadopago: "Mercado Pago" };
 const CHARGE = {
@@ -283,6 +284,7 @@ const state = {
   waOrderRequest: 0,
   waCard: null,
   kitchenReminded: {},
+  kitchenLateAlerted: {},
   kitchenNodes: {},
   kitchenSound: storedKitchenSound(),
   kitchenMode: storedKitchenMode(),
@@ -307,6 +309,7 @@ const state = {
   exRequestId: 0,
   kc: { url: "", preview: null },
   notifications: [],
+  printers: [],
   notifKnown: new Set(),
   notifOpen: false,
   notifInit: false,
@@ -349,6 +352,7 @@ async function load(first = false) {
     maybeAutoSuggest();
     maybeKitchenReminders();
     maybeKitchenNewOrders();
+    maybeKitchenLateAlerts();
   } catch (error) {
     state.error = String(error.message || error);
     render();
@@ -364,21 +368,23 @@ function toast(message, kind = "ok") {
   setTimeout(() => node.remove(), 4200);
 }
 
-function kitchenBalloon(order, next) {
+function kitchenBalloon(order, next, { late = false, tolerance = 25, lateLabel = "Atrasado" } = {}) {
   const elapsed = minutesSince(order.updated_at || order.created_at);
+  const existing = state.kitchenNodes[order.id];
+  if (existing) existing.remove();
   const node = document.createElement("div");
-  node.className = "toast kitchen";
+  node.className = `toast kitchen${late ? " late" : ""}`;
   node.dataset.order = order.id;
   node.dataset.status = order.status;
   node.innerHTML = `
     <div class="kitchen-head">
-      <strong>#${order.number} · ${esc((STATUS[order.status] || [order.status])[0])}</strong>
+      <strong>#${order.number} · ${late ? esc(lateLabel) : esc((STATUS[order.status] || [order.status])[0])}</strong>
       <button class="kitchen-close" data-action="dismiss-kitchen" data-id="${esc(order.id)}" aria-label="Dispensar">
         ${icon("x", 14)}
       </button>
     </div>
     <div class="kitchen-customer">${esc(order.customer)} · <span class="kitchen-elapsed">${elapsed} min</span></div>
-    <div class="help">${esc(next.prompt)}</div>
+    <div class="help">${late ? `Acima de ${tolerance} min. ` : ""}${esc(next.prompt)}</div>
     <div class="row">
       <button class="btn sm primary" data-action="kitchen-action" data-id="${esc(order.id)}" data-to="${esc(next.to)}">${esc(next.label)}</button>
       <button class="btn sm ghost" data-action="open-order" data-id="${esc(order.id)}">Ver pedido</button>
@@ -458,6 +464,34 @@ function beepKitchen() {
   }
 }
 
+function beepKitchenLate() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const context = new Ctx();
+    context.resume?.().catch(() => {});
+    const play = (frequency, delay, duration) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "square";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, context.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + delay + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + delay + duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(context.currentTime + delay);
+      oscillator.stop(context.currentTime + delay + duration);
+    };
+    play(980, 0, 0.12);
+    play(780, 0.15, 0.12);
+    play(980, 0.3, 0.2);
+    setTimeout(() => context.close?.(), 900);
+  } catch {
+    /* som indisponível */
+  }
+}
+
 function maybeKitchenNewOrders() {
   if (!state.data) return;
   const ids = new Set(state.data.orders.map((order) => order.id));
@@ -474,6 +508,32 @@ function maybeKitchenNewOrders() {
     const extra = fresh.length > 1 ? ` (+${fresh.length - 1})` : "";
     toast(`Novo pedido #${order.number} na cozinha${extra}`, "ok");
     if (state.kitchenSound) beepKitchen();
+  }
+}
+
+function maybeKitchenLateAlerts() {
+  if (!state.data || state.view !== "kitchen") return;
+  const tolerance = state.data.kitchen?.tolerance_minutes || 25;
+  const deliveryTolerance = state.data.kitchen?.delivery_tolerance_minutes || 30;
+  const active = state.data.orders.filter((order) =>
+    ["paid_confirmed", "dispatched", "in_production", "ready", "out_for_delivery"].includes(order.status),
+  );
+  const now = Date.now();
+  for (const order of active) {
+    const isDelivery = order.status === "out_for_delivery";
+    const limit = isDelivery ? deliveryTolerance : tolerance;
+    const elapsed = minutesSince(order.updated_at || order.created_at);
+    if (elapsed <= limit) continue;
+    const key = `${order.id}:${order.updated_at || order.created_at}:${isDelivery ? "delivery" : "kitchen"}`;
+    const last = state.kitchenLateAlerted[key] || 0;
+    if (now - last < 120_000) continue;
+    state.kitchenLateAlerted[key] = now;
+    if (state.kitchenSound) beepKitchenLate();
+    kitchenBalloon(order, KITCHEN_NEXT[order.status], {
+      late: true,
+      tolerance: limit,
+      lateLabel: isDelivery ? "Entrega atrasada" : "Atrasado",
+    });
   }
 }
 
@@ -646,9 +706,10 @@ function orders(data) {
   </div>`;
 }
 
-function ticket(order, action) {
+function ticket(order, action, tolerance = 25) {
   const elapsed = minutesSince(order.updated_at || order.created_at);
-  const tone = elapsed >= 25 ? "late" : elapsed >= 12 ? "warn" : "good";
+  const late = elapsed > tolerance;
+  const tone = late ? "late" : elapsed >= Math.max(5, Math.round(tolerance / 2)) ? "warn" : "good";
   const isNew = order.status === "paid_confirmed";
   const primary = action.to === "start-production"
     ? `<button class="btn sm primary" data-action="start-production" data-id="${order.id}">${esc(action.label)}</button>`
@@ -656,9 +717,10 @@ function ticket(order, action) {
   const pickup = order.status === "ready"
     ? `<button class="btn sm ghost" data-action="transition" data-id="${order.id}" data-to="picked_up">Retirado</button>`
     : "";
-  return `<div class="ticket ${isNew ? "new" : ""}">
+  return `<div class="ticket ${isNew ? "new" : ""} ${late ? "late" : ""}">
     <div class="ticket-top">
       <strong>#${order.number}</strong>
+      ${late ? `<span class="badge b-bad">Atrasado</span>` : ""}
       <span class="timer ${tone}">${elapsed} min</span>
     </div>
     <div class="ticket-customer">${esc(order.customer)} · ${esc(CHANNEL[order.channel] || order.channel)}</div>
@@ -705,8 +767,11 @@ function kitchen(data) {
       action: () => ({ to: "delivered", label: "Entregue" }),
     },
   ];
+  const tolerance = data.kitchen?.tolerance_minutes || 25;
+  const deliveryTolerance = data.kitchen?.delivery_tolerance_minutes || 30;
   const active = data.orders.filter((order) => columns.some((column) => column.statuses.includes(order.status)));
-  const late = active.filter((order) => minutesSince(order.updated_at || order.created_at) >= 25).length;
+  const late = active.filter((order) => order.status !== "out_for_delivery" && minutesSince(order.updated_at || order.created_at) > tolerance).length;
+  const lateDelivery = active.filter((order) => order.status === "out_for_delivery" && minutesSince(order.updated_at || order.created_at) > deliveryTolerance).length;
   const newCount = active.filter((order) => ["paid_confirmed", "dispatched"].includes(order.status)).length;
   const prepCount = active.filter((order) => order.status === "in_production").length;
   const readyCount = active.filter((order) => order.status === "ready").length;
@@ -723,11 +788,13 @@ function kitchen(data) {
       <button class="btn sm ${state.kitchenMode ? "primary" : ""}" data-action="kitchen-mode">${state.kitchenMode ? "Sair do modo cozinha" : "Modo cozinha"}</button>
     </div>
   </div>
+  ${late || lateDelivery ? `<div class="kitchen-late-banner"><strong>${late ? `${late} pedido(s) acima de ${tolerance} min` : ""}${late && lateDelivery ? " · " : ""}${lateDelivery ? `${lateDelivery} entrega(s) acima de ${deliveryTolerance} min` : ""}</strong><span>Priorize os cartões vermelhos.</span></div>` : ""}
   <div class="kitchen-kpis">
     <div class="kitchen-kpi new"><b>${newCount}</b><span>Novos</span></div>
     <div class="kitchen-kpi prep"><b>${prepCount}</b><span>Em preparo</span></div>
     <div class="kitchen-kpi ready"><b>${readyCount}</b><span>Prontos</span></div>
-    <div class="kitchen-kpi late"><b>${late}</b><span>+25 min</span></div>
+    <div class="kitchen-kpi late"><b>${late}</b><span>+${tolerance} min</span></div>
+    <div class="kitchen-kpi late"><b>${lateDelivery}</b><span>Entregas +${deliveryTolerance} min</span></div>
   </div>
   <div class="board">
     ${columns.map((column) => {
@@ -738,7 +805,11 @@ function kitchen(data) {
         <div class="column-head"><h3>${column.title}</h3><span class="count">${list.length}</span></div>
         <div class="column-body">
           ${list.length
-            ? list.map((order) => ticket(order, column.action(order))).join("")
+            ? list.map((order) => ticket(
+              order,
+              column.action(order),
+              order.status === "out_for_delivery" ? deliveryTolerance : tolerance,
+            )).join("")
             : `<div class="empty" style="padding:18px 6px">Nada aqui.</div>`}
         </div>
       </div>`;
@@ -1928,6 +1999,46 @@ function settings(data) {
     </div>
   </div>
 
+  <div class="card" id="kitchen-config" style="margin-bottom:16px">
+    <div class="card-head"><h3>Cozinha e entrega</h3><span class="hint">tempo de tolerância</span></div>
+    <div class="card-body">
+      <div class="form-grid">
+        <label class="field"><span>Tolerância da cozinha (min)</span><input class="input" id="kitchen-tolerance" type="number" min="5" max="120" value="${data.kitchen?.tolerance_minutes || 25}"></label>
+        <label class="field"><span>Tolerância da entrega (min)</span><input class="input" id="delivery-tolerance" type="number" min="5" max="240" value="${data.kitchen?.delivery_tolerance_minutes || 30}"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" data-action="kitchen-save">Salvar tempos</button>
+        <span class="hint muted-2">Acima do tempo, o cartão fica vermelho e o alerta toca.</span>
+      </div>
+      <div class="help">O som dos alertas é ligado/desligado na tela Cozinha.</div>
+    </div>
+  </div>
+
+  <div class="card" id="printing" style="margin-bottom:16px">
+    <div class="card-head"><h3>Impressora da cozinha</h3><span class="hint">comanda automática</span></div>
+    <div class="card-body">
+      <label class="switch">
+        <input type="checkbox" id="printer-enabled" ${(data.printing?.enabled ?? true) ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Imprimir comanda quando o pedido entrar em Novos</span>
+      </label>
+      <div class="form-grid" style="margin-top:12px">
+        <label class="field" style="grid-column:1/-1"><span>Impressora</span>
+          <input class="input" id="printer-name" list="printer-list" value="${esc(data.printing?.printer || "")}" placeholder="Escolha ou digite o nome da impressora">
+          <datalist id="printer-list">${(state.printers || []).map((printer) => `<option value="${esc(printer.name)}">${esc(printer.driver || printer.port || "")}</option>`).join("")}</datalist>
+        </label>
+        <label class="field"><span>Cópias</span><input class="input" id="printer-copies" type="number" min="1" max="5" value="${data.printing?.copies || 1}"></label>
+        <label class="field"><span>Largura</span><input class="input" id="printer-width" type="number" min="30" max="80" value="${data.printing?.width || 42}"></label>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" data-action="printer-save">Salvar impressora</button>
+        <button class="btn ghost" data-action="printer-scan">Detectar impressoras</button>
+        <span class="hint muted-2">${state.printers?.length ? `${state.printers.length} encontrada(s)` : "Windows"}</span>
+      </div>
+      <div class="help">A comanda é gerada ao pedido entrar em Novos. Sem impressora configurada, ela fica na fila e aparece no pedido.</div>
+    </div>
+  </div>
+
   <div class="card" id="ai" style="margin-bottom:16px">
     <div class="card-head"><h3>Triagem e respostas com LLM</h3><span class="hint">${esc(ai.provider || "deepseek")}</span></div>
     <div class="card-body">
@@ -2142,8 +2253,12 @@ function renderDrawer() {
         <div class="section-label">Pagamento</div>
         <div class="line"><span class="muted">Situação</span><span>${paymentLabel}</span></div>
         ${order.payment_method ? `<div class="line"><span class="muted">Forma</span><span>${esc(METHOD[order.payment_method] || order.payment_method)}</span></div>` : ""}
+        ${order.payment_methods?.length ? `<div class="line"><span class="muted">Formas conhecidas</span><span>${esc(order.payment_methods.map((item) => METHOD[item.method] || item.method).join(", "))}</span></div>` : ""}
+        ${order.status === "draft" && order.payment_method === "pix_static" ? `<div class="row" style="margin-top:8px"><button class="btn sm ghost" data-action="simulate-pix" data-id="${order.id}">Simular Pix recebido (teste)</button></div>` : ""}
         ${order.charge ? `<div class="line"><span class="muted">Cobrança</span><span>${badge(order.charge.status, "charge")}</span></div>
           ${order.charge.copy_paste ? `<div class="field" style="margin-top:8px"><textarea class="textarea" readonly>${esc(order.charge.copy_paste)}</textarea><button class="btn sm" data-action="copy-charge" data-id="${order.id}">${icon("copy", 14)} Copiar código Pix</button></div>` : ""}` : ""}
+        ${order.print ? `<div class="line"><span class="muted">Comanda da cozinha</span><span>${esc(PRINT[order.print.status] || order.print.status)}</span></div>` : ""}
+        <div class="row" style="margin-top:8px"><button class="btn sm ghost" data-action="print-order" data-id="${order.id}">Imprimir cozinha</button></div>
       </div>
 
       <div>
@@ -2390,7 +2505,7 @@ function openModal({ title, body, confirmLabel = "Confirmar", cancelLabel = "Can
   modalHandler = onConfirm;
 }
 
-function openPixModal(notification) {
+async function openPixModal(notification) {
   const payload = notification.payload || {};
   const list = state.mpData?.transactions || state.data?.mp?.transactions || [];
   const tx = list.find((item) => item.id === payload.transaction_id) || null;
@@ -2399,6 +2514,24 @@ function openPixModal(notification) {
   const link = payload.order_number
     ? `pedido #${payload.order_number}`
     : "sem vínculo";
+  const transactionId = payload.transaction_id || tx?.id || "";
+  let candidates = [];
+  let context = null;
+  if (transactionId && !payload.order_number) {
+    try {
+      const response = await fetch(
+        `/api/mp/transactions/${encodeURIComponent(transactionId)}/candidates`,
+        { cache: "no-store" },
+      );
+      if (response.ok) {
+        const data = await response.json();
+        candidates = data.items || [];
+        context = data.context || null;
+      }
+    } catch {
+      /* silencioso: o modal ainda mostra os dados do Pix */
+    }
+  }
 
   const name = payload.payer_name || tx?.payer_name || "";
   const documentType = payload.payer_document_type || tx?.payer_document_type || "";
@@ -2437,6 +2570,39 @@ function openPixModal(notification) {
       <dd>${esc(value || "—")}</dd>
     </div>`).join("");
 
+  const anomaly = context?.anomaly || null;
+  const knownOrder = anomaly?.order || (context?.orders?.length === 1 ? context.orders[0] : null);
+  const checkSection = knownOrder ? `
+    <section class="pix-block">
+      <div class="pix-block-head"><span>Conferência do pagamento</span><span class="hint">${esc(context?.customer?.name || "cliente conhecido")}</span></div>
+      <dl class="pix-facts">
+        <div class="pix-fact"><dt>Pedido</dt><dd>#${knownOrder.number}</dd></div>
+        <div class="pix-fact"><dt>Valor do pedido</dt><dd>${money(knownOrder.total_cents)}</dd></div>
+        <div class="pix-fact"><dt>Pix recebido</dt><dd>${money(anomaly?.paid_cents ?? payload.amount_cents ?? 0)}</dd></div>
+        ${anomaly ? `<div class="pix-fact"><dt>Diferença</dt><dd>${money(anomaly.difference_cents)} ${anomaly.type === "underpaid" ? "a menor" : "a maior"}</dd></div>` : `<div class="pix-fact"><dt>Conferência</dt><dd>Valor confere</dd></div>`}
+      </dl>
+      ${anomaly ? `<div class="pix-alert danger">
+        <strong>Valor divergente</strong>
+        <div>O Pix veio ${money(anomaly.paid_cents)} e o pedido está em ${money(anomaly.expected_cents)}. ${anomaly.type === "underpaid" ? "Faltam" : "Sobram"} ${money(anomaly.difference_cents)}. O pagamento não foi confirmado automaticamente.</div>
+        <div class="help">Ajuste o valor do pedido antes de vincular ou confirme manualmente com o cliente.</div>
+      </div>` : `<div class="pix-alert ok">Pagamento confere com o pedido em aberto.</div>`}
+    </section>` : "";
+
+  const linkSection = !payload.order_number && transactionId ? `
+    <section class="pix-block">
+      <div class="pix-block-head"><span>Vincular a um pedido</span><span class="hint">mesmo valor</span></div>
+      ${candidates.length ? `
+        <div class="field">
+          <label>Pedido com o mesmo valor</label>
+          <select class="input" id="pix-link-order">
+            ${candidates.map((order) => `<option value="${esc(order.id)}">#${order.number} · ${esc(order.customer)} · ${money(order.total_cents)} · ${esc((STATUS[order.status] || [order.status])[0])}</option>`).join("")}
+          </select>
+        </div>
+        <div class="help">Ao vincular, o Pix confirma a fatura e remove o pagamento pendente. A forma fica no perfil do cliente.</div>
+        <div class="row" style="margin-top:8px"><button class="btn sm primary" data-action="link-pix" data-id="${esc(transactionId)}">Vincular e confirmar</button></div>
+      ` : `<div class="help">Nenhum pedido em aberto com o mesmo valor. O pedido continua em esboço até o vínculo.</div>`}
+    </section>` : "";
+
   state.pixCopy = [
     `Pix ${amount}`,
     `Quando: ${when ? new Date(when).toLocaleString("pt-BR") : "—"}`,
@@ -2460,6 +2626,8 @@ function openPixModal(notification) {
       <div class="pix-block-head"><span>Recebimento</span><span class="hint">${esc(payload.transaction_id || tx?.id || "")}</span></div>
       <dl class="pix-facts">${moneyRows}</dl>
     </section>
+    ${checkSection}
+    ${linkSection}
     <div class="row" style="justify-content:center;margin-top:4px">
       <button class="btn sm ghost" data-action="pix-copy">Copiar dados</button>
       <button class="btn sm" data-action="pix-modal-mp">Ver no painel</button>
@@ -3253,6 +3421,19 @@ document.addEventListener("click", async (event) => {
       await loadMp(30);
       break;
 
+    case "simulate-pix": {
+      try {
+        const result = await api("/api/mp/simulate", { order_id: id });
+        if (result.notification) {
+          await openPixModal(result.notification);
+        }
+        await loadNotifications();
+      } catch (error) {
+        toast(error.message || "Falha ao simular o Pix", "bad");
+      }
+      break;
+    }
+
     case "mp-simulate":
       try {
         await api("/api/mp/simulate", {});
@@ -3443,6 +3624,63 @@ document.addEventListener("click", async (event) => {
       kcModal();
       break;
 
+    case "kitchen-save": {
+      const tolerance = parseInt(($("#kitchen-tolerance") || {}).value, 10) || 25;
+      const delivery = parseInt(($("#delivery-tolerance") || {}).value, 10) || 30;
+      await run(
+        () => api("/api/kitchen/config", {
+          tolerance_minutes: tolerance,
+          delivery_tolerance_minutes: delivery,
+        }),
+        "Tempos da cozinha salvos",
+      );
+      break;
+    }
+
+    case "printer-scan": {
+      try {
+        const response = await fetch("/api/printers", { cache: "no-store" });
+        const data = await response.json();
+        state.printers = data.items || [];
+        render();
+        toast(`${state.printers.length} impressora(s) encontrada(s)`, "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao detectar impressoras", "bad");
+      }
+      break;
+    }
+
+    case "printer-save": {
+      const printer = (($("#printer-name") || {}).value || "").trim();
+      const enabled = Boolean(($("#printer-enabled") || {}).checked);
+      const copies = parseInt(($("#printer-copies") || {}).value, 10) || 1;
+      const width = parseInt(($("#printer-width") || {}).value, 10) || 42;
+      await run(
+        () => api("/api/printers/config", { printer, enabled, copies, width }),
+        "Impressora salva",
+      );
+      break;
+    }
+
+    case "print-order": {
+      try {
+        const result = await api(`/api/orders/${id}/print`, {});
+        const status = result.job?.status;
+        toast(
+          status === "printed"
+            ? "Comanda impressa"
+            : status === "failed"
+              ? "Falha ao imprimir. Veja a impressora."
+              : "Comanda na fila da impressora",
+          status === "failed" ? "bad" : "ok",
+        );
+        await load();
+      } catch (error) {
+        toast(error.message || "Falha ao imprimir a comanda", "bad");
+      }
+      break;
+    }
+
     case "ai-save":
       try {
         const autoReply = Boolean($("#ai-auto")?.checked);
@@ -3599,6 +3837,30 @@ document.addEventListener("click", async (event) => {
     case "pix-copy": {
       const copied = await copyText(state.pixCopy);
       toast(copied ? "Dados do Pix copiados" : "Não foi possível copiar", copied ? "ok" : "bad");
+      break;
+    }
+
+    case "link-pix": {
+      const transactionId = id;
+      const orderId = ($("#pix-link-order") || {}).value || "";
+      if (!transactionId || !orderId) {
+        toast("Escolha um pedido para vincular", "bad");
+        break;
+      }
+      try {
+        const result = await api(
+          `/api/mp/transactions/${encodeURIComponent(transactionId)}/link`,
+          { order_id: orderId },
+        );
+        closeModal();
+        state.mpData = null;
+        await load();
+        await loadMp(state.mpDays);
+        await loadNotifications();
+        toast(`Pix vinculado ao pedido #${result.order_number}. Fatura confirmada.`, "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao vincular o Pix", "bad");
+      }
       break;
     }
 

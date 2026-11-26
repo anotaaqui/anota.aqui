@@ -66,6 +66,12 @@ def start_production(conn: sqlite3.Connection, order_id: str, *, actor_ref: str 
 
     if order is None:
         raise DeliveryPaymentError("pedido não encontrado após iniciar produção")
+    try:
+        from ..printing import service as printing
+
+        printing.on_order_new(conn, order_id)
+    except Exception:  # noqa: BLE001
+        pass
     return order
 
 

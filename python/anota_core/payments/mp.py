@@ -14,10 +14,13 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from ..alerts import add as add_alert
+from ..customers import payment_methods
 from ..ids import uuid7
 from ..money import cents_to_brl
+from ..notifications import notify_transition
+from ..orders.repo import confirm_payment, sha256_text
 from .mercadopago import MercadoPagoClient, TransactionResult
-from .settings import get_mercadopago_token, snapshot
+from .settings import get_auto_link_pix, get_mercadopago_token, snapshot
 
 PAGE_SIZE = 50
 MAX_PAGES = 20
@@ -58,8 +61,8 @@ def _upsert(conn: sqlite3.Connection, tx: TransactionResult, environment: str) -
           net_cents = excluded.net_cents,
           currency = excluded.currency,
           description = excluded.description,
-          external_reference = excluded.external_reference,
-          order_id = excluded.order_id,
+          external_reference = COALESCE(excluded.external_reference, mp_transactions.external_reference),
+          order_id = COALESCE(excluded.order_id, mp_transactions.order_id),
           payer_email = excluded.payer_email,
           payment_method = excluded.payment_method,
           date_created = excluded.date_created,
@@ -102,6 +105,236 @@ def _upsert(conn: sqlite3.Connection, tx: TransactionResult, environment: str) -
     )
 
 
+def _match_order_for_pix(
+    conn: sqlite3.Connection, tx: TransactionResult
+) -> sqlite3.Row | None:
+    """Procura um único pedido Pix em aberto com o mesmo valor e horário."""
+    if tx.amount_cents <= 0 or tx.date_created_ms is None:
+        return None
+    customer_id = payment_methods.find_customer_by_payer(conn, tx)
+    if customer_id:
+        known = conn.execute(
+            """SELECT o.id, o.number, o.total_cents
+               FROM orders o
+               WHERE o.customer_id = ?
+                 AND o.payment_status = 'pending'
+                 AND o.total_cents = ?
+                 AND o.status IN (
+                     'draft', 'quoted', 'awaiting_payment', 'dispatched',
+                     'in_production', 'ready', 'out_for_delivery'
+                 )
+                 AND NOT EXISTS (
+                     SELECT 1 FROM payment_charges c
+                     WHERE c.order_id = o.id AND c.status = 'pending'
+                 )
+               ORDER BY o.created_at DESC""",
+            (customer_id, tx.amount_cents),
+        ).fetchall()
+        if len(known) == 1:
+            return known[0]
+    return None
+
+
+def _link_and_confirm(conn: sqlite3.Connection, tx: TransactionResult) -> dict[str, Any] | None:
+    """Vincula um Pix estático sem referência ao pedido e confirma a fatura."""
+    current = conn.execute(
+        "SELECT order_id FROM mp_transactions WHERE id = ?", (tx.provider_payment_id,)
+    ).fetchone()
+    if current is not None and current["order_id"]:
+        return None
+    order = _match_order_for_pix(conn, tx)
+    if order is None:
+        return None
+    try:
+        updated = confirm_payment(
+            conn,
+            order["id"],
+            amount_cents=tx.amount_cents,
+            method="pix_static",
+            actor="provider",
+            actor_ref="mercadopago",
+            source="mercadopago_poll",
+            provider_status="approved",
+            payload_hash=sha256_text(
+                f"{tx.provider_payment_id}:approved:{tx.amount_cents}"
+            ),
+        )
+    except Exception:  # noqa: BLE001
+        return None
+    conn.execute(
+        "UPDATE mp_transactions SET order_id = ? WHERE id = ?",
+        (order["id"], tx.provider_payment_id),
+    )
+    payment_methods.remember_order(
+        conn, order["id"], "pix_static", provider="mercadopago", item=tx
+    )
+    notify_transition(conn, order["id"], "paid_confirmed")
+    return updated
+
+
+def payment_context(
+    conn: sqlite3.Connection, transaction_id: str
+) -> dict[str, Any]:
+    """Mostra o cliente conhecido, o pedido em aberto e divergência de valor."""
+    tx = conn.execute(
+        "SELECT * FROM mp_transactions WHERE id = ?", (transaction_id,)
+    ).fetchone()
+    if tx is None:
+        raise ValueError("transação não encontrada")
+    context: dict[str, Any] = {
+        "customer": None,
+        "orders": [],
+        "linked_order": None,
+        "anomaly": None,
+    }
+    if tx["order_id"]:
+        linked = conn.execute(
+            "SELECT id, number, status, total_cents FROM orders WHERE id = ?",
+            (tx["order_id"],),
+        ).fetchone()
+        if linked is not None:
+            context["linked_order"] = dict(linked)
+    customer_id = payment_methods.find_customer_by_payer(conn, tx)
+    if not customer_id:
+        return context
+    customer = conn.execute(
+        "SELECT id, name, phone_e164 AS phone FROM customers WHERE id = ?",
+        (customer_id,),
+    ).fetchone()
+    if customer is None:
+        return context
+    context["customer"] = dict(customer)
+    orders = conn.execute(
+        """SELECT id, number, status, total_cents, created_at
+           FROM orders
+           WHERE customer_id = ? AND payment_status = 'pending'
+             AND status IN (
+                 'draft', 'quoted', 'awaiting_payment', 'dispatched',
+                 'in_production', 'ready', 'out_for_delivery'
+             )
+           ORDER BY created_at DESC""",
+        (customer_id,),
+    ).fetchall()
+    context["orders"] = [dict(order) for order in orders]
+    if len(orders) == 1:
+        order = dict(orders[0])
+        expected = int(order["total_cents"])
+        paid = int(tx["amount_cents"])
+        if paid != expected:
+            difference = abs(paid - expected)
+            context["anomaly"] = {
+                "type": "underpaid" if paid < expected else "overpaid",
+                "difference_cents": difference,
+                "expected_cents": expected,
+                "paid_cents": paid,
+                "order": order,
+            }
+    return context
+
+
+def candidates(conn: sqlite3.Connection, transaction_id: str) -> list[dict[str, Any]]:
+    """Pedidos em aberto com o mesmo valor do Pix."""
+    tx = conn.execute(
+        "SELECT status, amount_cents FROM mp_transactions WHERE id = ?",
+        (transaction_id,),
+    ).fetchone()
+    if tx is None:
+        raise ValueError("transação não encontrada")
+    if tx["status"] != "approved":
+        return []
+    rows = conn.execute(
+        """SELECT o.id, o.number, o.status, o.total_cents, o.created_at,
+                  c.name AS customer
+           FROM orders o JOIN customers c ON c.id = o.customer_id
+           WHERE o.payment_status = 'pending'
+             AND o.total_cents = ?
+             AND o.status IN (
+                 'draft', 'quoted', 'awaiting_payment', 'dispatched',
+                 'in_production', 'ready', 'out_for_delivery'
+             )
+           ORDER BY o.created_at DESC
+           LIMIT 20""",
+        (tx["amount_cents"],),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def _relink_alert(
+    conn: sqlite3.Connection, transaction_id: str, order_number: int
+) -> None:
+    row = conn.execute(
+        "SELECT id, body, payload_json FROM notifications WHERE kind = 'mp_pix' AND ref = ?",
+        (transaction_id,),
+    ).fetchone()
+    if row is None:
+        return
+    body = str(row["body"] or "").replace("sem vínculo", f"pedido #{order_number}")
+    try:
+        payload = json.loads(row["payload_json"] or "{}")
+    except json.JSONDecodeError:
+        payload = {}
+    payload["order_number"] = order_number
+    conn.execute(
+        "UPDATE notifications SET body = ?, payload_json = ? WHERE id = ?",
+        (body, json.dumps(payload, ensure_ascii=False), row["id"]),
+    )
+
+
+def link_transaction(
+    conn: sqlite3.Connection,
+    transaction_id: str,
+    order_id: str,
+    *,
+    actor_ref: str = "atendente",
+) -> dict[str, Any]:
+    """Vincula um Pix aprovado a um pedido de mesmo valor e confirma a fatura."""
+    tx = conn.execute(
+        "SELECT * FROM mp_transactions WHERE id = ?", (transaction_id,)
+    ).fetchone()
+    if tx is None:
+        raise ValueError("transação não encontrada")
+    if tx["status"] != "approved":
+        raise ValueError("Pix ainda não confirmado")
+    order = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+    if order is None:
+        raise ValueError("pedido não encontrado")
+    if tx["order_id"] and tx["order_id"] != order_id:
+        raise ValueError("Pix já vinculado a outro pedido")
+    if order["payment_status"] == "confirmed":
+        if tx["order_id"] == order_id:
+            return dict(order)
+        raise ValueError("pedido já está pago")
+    if tx["amount_cents"] != order["total_cents"]:
+        raise ValueError("valor do Pix não confere com o pedido")
+
+    updated = confirm_payment(
+        conn,
+        order_id,
+        amount_cents=tx["amount_cents"],
+        method="pix_static",
+        actor="provider",
+        actor_ref="mercadopago",
+        source="mercadopago_poll",
+        provider_status="approved",
+        payload_hash=sha256_text(
+            f"{transaction_id}:approved:{tx['amount_cents']}"
+        ),
+    )
+    conn.execute(
+        """UPDATE mp_transactions
+           SET order_id = ?, external_reference = COALESCE(external_reference, ?)
+           WHERE id = ?""",
+        (order_id, order_id, transaction_id),
+    )
+    payment_methods.remember_order(
+        conn, order_id, "pix_static", provider="mercadopago", item=tx
+    )
+    if updated["status"] == "paid_confirmed":
+        notify_transition(conn, order_id, "paid_confirmed")
+    _relink_alert(conn, transaction_id, int(order["number"]))
+    return updated
+
+
 def sync(
     conn: sqlite3.Connection,
     *,
@@ -136,6 +369,8 @@ def sync(
     total = 0
     synced = 0
     notified = 0
+    linked = 0
+    auto_link = get_auto_link_pix(conn)
 
     try:
         while True:
@@ -147,6 +382,8 @@ def sync(
                 ).fetchone()
                 _upsert(conn, item, environment)
                 if item.status == "approved":
+                    if auto_link and _link_and_confirm(conn, item) is not None:
+                        linked += 1
                     _refresh_pix_alert(conn, item)
                 synced += 1
 
@@ -175,7 +412,13 @@ def sync(
         )
         raise
 
-    return {"synced": synced, "total": total, "notified": notified, "last_sync_at": _now()}
+    return {
+        "synced": synced,
+        "total": total,
+        "notified": notified,
+        "linked": linked,
+        "last_sync_at": _now(),
+    }
 
 
 def _format_document(number: str | None) -> str | None:

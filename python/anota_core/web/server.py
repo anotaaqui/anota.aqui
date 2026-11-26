@@ -29,6 +29,7 @@ from ..catalog import assistant as menu_assistant
 from ..catalog import kicardapio
 from ..catalog.assistant import MenuAssistantError
 from ..catalog.kicardapio import CatalogImportError
+from ..customers import payment_methods
 from ..db import migrate, open_db, transaction
 from ..whatsapp import bidi as whatsapp_bidi
 from ..whatsapp import composer as whatsapp_composer
@@ -42,6 +43,7 @@ from ..expenses import repo as expenses
 from ..expenses.classify import ExpenseError
 from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
 from ..ids import uuid7
+from ..kitchen import settings as kitchen_settings
 from ..money import brl_to_cents, cents_to_brl
 from ..notifications import notify_transition, public_base
 from ..orders import ai as orders_ai
@@ -58,6 +60,7 @@ from ..paths import ensure_parent, resolve_db_path
 from ..payments import mp as mp_panel
 from ..payments import service as payments
 from ..payments.mercadopago import MercadoPagoError
+from ..printing import service as printing
 from ..payments.settings import (
     PaymentPolicyError,
     configure_mercadopago,
@@ -206,12 +209,16 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
             ),
             None,
         )
+        customer_methods = payment_methods.methods_for_customer(
+            conn, row["customer_id"]
+        )
         orders.append(
             {
                 "id": row["id"],
                 "number": row["number"],
                 "customer": row["customer"],
                 "phone": row["phone"],
+                "payment_methods": customer_methods,
                 "channel": row["channel"],
                 "status": row["status"],
                 "payment_status": row["payment_status"],
@@ -231,6 +238,7 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "actions": actions,
                 "charge": payments._charge_public(charge) if charge else None,
                 "tracking": tracking,
+                "print": printing.latest_job(conn, row["id"]),
                 "eta_minutes": row["eta_minutes"],
             }
         )
@@ -509,6 +517,8 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
             "charges": charges,
         },
         "mp": mp_panel.stats(conn, days=30),
+        "printing": printing.config(conn),
+        "kitchen": kitchen_settings.snapshot(conn),
         "whatsapp": whatsapp_inbound.overview(conn),
         "ai": ai_settings.snapshot(conn),
         "features": {"order_detect": True, "menu_assistant": True},
@@ -758,6 +768,8 @@ def purge_demo(conn: sqlite3.Connection) -> dict[str, Any]:
                 "modifier_groups",
                 "items",
                 "categories",
+                "print_jobs",
+                "print_templates",
                 "stations",
             ):
                 conn.execute(f"DELETE FROM {table}")
@@ -783,6 +795,11 @@ def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[st
         raise ValueError("use a ação de cancelamento ou estorno")
     order = transition_order(conn, order_id, target, actor="human")  # type: ignore[arg-type]
     notice = notify_transition(conn, order_id, target)
+    if target in ("dispatched", "in_production"):
+        try:
+            printing.on_order_new(conn, order_id)
+        except Exception:  # noqa: BLE001
+            pass
     if (
         target in ("delivered", "picked_up")
         and order["payment_status"] == "pending"
@@ -999,9 +1016,34 @@ def _import_expenses(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str
     }
 
 
-def simulate_pix(conn: sqlite3.Connection) -> dict[str, Any]:
+def simulate_pix(
+    conn: sqlite3.Connection,
+    *,
+    amount_cents: int | None = None,
+    order_id: str | None = None,
+) -> dict[str, Any]:
     now = _now()
-    amount = 2590
+    if order_id:
+        order = get_order(conn, order_id)
+        if order is None:
+            raise ValueError("pedido não encontrado")
+        if order["payment_status"] != "pending":
+            raise ValueError("pedido já está pago")
+        if order["status"] not in (
+            "draft",
+            "quoted",
+            "awaiting_payment",
+            "dispatched",
+            "in_production",
+            "ready",
+            "out_for_delivery",
+        ):
+            raise ValueError("pedido não aceita simulação")
+        amount = int(order["total_cents"])
+    else:
+        amount = int(amount_cents or 2590)
+    if amount <= 0:
+        raise ValueError("valor inválido")
     fee = int(round(amount * 0.0099))
     transaction_id = f"demo_live_{uuid7(now)[:8]}"
     conn.execute(
@@ -1305,6 +1347,37 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
+        if parsed.path == "/api/printers":
+            conn = _conn()
+            try:
+                self._json(
+                    200,
+                    {
+                        "items": printing.list_printers(),
+                        "config": printing.config(conn),
+                    },
+                )
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": str(error)})
+            finally:
+                conn.close()
+            return
+        match = re.fullmatch(r"/api/mp/transactions/([^/]+)/candidates", parsed.path)
+        if match:
+            conn = _conn()
+            try:
+                self._json(
+                    200,
+                    {
+                        "items": mp_panel.candidates(conn, match.group(1)),
+                        "context": mp_panel.payment_context(conn, match.group(1)),
+                    },
+                )
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": str(error)})
+            finally:
+                conn.close()
+            return
         if self.path == "/health":
             self._json(200, {"ok": True})
             return
@@ -1343,6 +1416,34 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/payment/pix-modal":
                 self._json(200, _set_pix_modal(conn, body))
                 return
+            if path == "/api/kitchen/config":
+                kitchen_settings.set_tolerance_minutes(
+                    conn, int(body.get("tolerance_minutes") or 25)
+                )
+                if body.get("delivery_tolerance_minutes") is not None:
+                    kitchen_settings.set_delivery_tolerance_minutes(
+                        conn, int(body.get("delivery_tolerance_minutes"))
+                    )
+                self._json(
+                    200,
+                    {"ok": True, "kitchen": kitchen_settings.snapshot(conn)},
+                )
+                return
+            if path == "/api/printers/config":
+                self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "printing": printing.set_config(
+                            conn,
+                            printer=body.get("printer"),
+                            enabled=bool(body.get("enabled", True)),
+                            copies=int(body.get("copies") or 1),
+                            width=int(body.get("width") or 42),
+                        ),
+                    },
+                )
+                return
             if path == "/api/mp/sync":
                 result = mp_panel.sync(
                     conn,
@@ -1351,12 +1452,36 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self._json(200, {"ok": True, "sync": result, "mp": mp_panel.stats(conn)})
                 return
+            match = re.fullmatch(r"/api/mp/transactions/([^/]+)/link", path)
+            if match:
+                order_id = str(body.get("order_id") or "").strip()
+                if not order_id:
+                    raise ValueError("escolha um pedido")
+                order = mp_panel.link_transaction(conn, match.group(1), order_id)
+                self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "order_id": order["id"],
+                        "order_number": order["number"],
+                        "status": order["status"],
+                        "payment_status": order["payment_status"],
+                    },
+                )
+                return
             if path == "/api/mp/demo":
                 created = mp_panel.seed_demo_transactions(conn)
                 self._json(200, {"ok": True, "created": created, "mp": mp_panel.stats(conn)})
                 return
             if path == "/api/mp/simulate":
-                self._json(200, simulate_pix(conn))
+                self._json(
+                    200,
+                    simulate_pix(
+                        conn,
+                        amount_cents=body.get("amount_cents"),
+                        order_id=str(body.get("order_id") or "").strip() or None,
+                    ),
+                )
                 return
             if path == "/api/expenses/manual":
                 self._json(200, _create_expense(conn, body))
@@ -1657,7 +1782,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle)", path)
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle|print)", path)
             if match:
                 order_id, action = match.groups()
                 if action == "transition":
@@ -1685,6 +1810,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif action == "settle":
                     result = order_delivery.settle(conn, order_id)
                     self._json(200, {"ok": True, "order": result})
+                elif action == "print":
+                    self._json(200, {"ok": True, "job": printing.reprint(conn, order_id)})
                 else:
                     self._json(200, _charge(conn, order_id))
                 return
@@ -1745,6 +1872,8 @@ def main() -> int:
     conn.close()
 
     threading.Thread(target=_mp_poll_loop, daemon=True).start()
+    if os.environ.get("ANOTA_PRINT", "1") != "0":
+        threading.Thread(target=printing.worker_loop, daemon=True).start()
     if os.environ.get("ANOTA_BIDI", "1") != "0":
         threading.Thread(target=whatsapp_bidi.run_forever, args=(DB_PATH,), daemon=True).start()
     if os.environ.get("ANOTA_AI", "1") != "0":

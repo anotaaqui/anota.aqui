@@ -6,6 +6,7 @@ import sqlite3
 import time
 from typing import Any
 
+from ..customers import payment_methods
 from ..fsm import OrderTransitionError
 from ..ids import uuid7
 from ..notifications import notify_transition
@@ -142,6 +143,9 @@ def create_charge(
         "UPDATE orders SET payment_method = 'pix_static', updated_at = ? WHERE id = ?",
         (now, order_id),
     )
+    payment_methods.remember_order(
+        conn, order_id, "pix_static", provider="mercadopago"
+    )
     stored = get_charge(conn, charge_id)
     if stored is None:
         raise RuntimeError("cobrança não encontrada após criação")
@@ -248,6 +252,9 @@ def refresh_charge(
             "UPDATE payment_charges SET status = 'approved', fee_cents = COALESCE(?, fee_cents), net_amount_cents = COALESCE(?, net_amount_cents), updated_at = ? WHERE id = ?",
             (result.fee_cents, result.net_cents, now, charge_id),
         )
+        payment_methods.remember_order(
+            conn, charge["order_id"], "pix_static", provider="mercadopago"
+        )
         notify_transition(conn, charge["order_id"], "paid_confirmed")
         updated = get_charge(conn, charge_id)
         order = get_order(conn, charge["order_id"])
@@ -337,5 +344,6 @@ def declare_paid(
         payload_hash=sha256_text(text),
         run_id=run_id,
     )
+    payment_methods.remember_order(conn, order_id, method)
     notify_transition(conn, order_id, "paid_confirmed")
     return order

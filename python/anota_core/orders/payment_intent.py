@@ -14,6 +14,7 @@ import sqlite3
 import time
 from typing import Any, Iterable
 
+from ..customers import payment_methods
 from ..db import transaction
 from . import delivery
 from .repo import get_order
@@ -175,6 +176,7 @@ def apply(
             "UPDATE orders SET payment_method = 'pix_static', updated_at = ? WHERE id = ?",
             (now, order["id"]),
         )
+    payment_methods.remember_order(conn, order["id"], "pix_static")
     current = get_order(conn, order["id"]) or order
     return {
         "order_id": order["id"],
@@ -202,6 +204,7 @@ def _start_delivery(
             "UPDATE orders SET payment_method = ?, updated_at = ? WHERE id = ?",
             (method, int(time.time() * 1000), order_id),
         )
+    payment_methods.remember_order(conn, order_id, method)
 
     current = get_order(conn, order_id)
     if current is None:

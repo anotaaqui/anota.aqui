@@ -657,6 +657,35 @@ button, input, select, textarea { font: inherit; color: inherit; }
   from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 22%, transparent); }
   to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent); }
 }
+.ticket.late {
+  border-color: color-mix(in srgb, var(--bad) 70%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 28%, transparent);
+  animation: ticket-late 1.2s ease-in-out infinite alternate;
+}
+.ticket.late .timer { color: var(--bad); font-weight: 700; }
+.ticket.late .badge { margin-left: auto; }
+@keyframes ticket-late {
+  from { box-shadow: 0 0 0 1px color-mix(in srgb, var(--bad) 30%, transparent); }
+  to { box-shadow: 0 0 0 5px color-mix(in srgb, var(--bad) 0%, transparent); }
+}
+.kitchen-late-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border: 1px solid color-mix(in srgb, var(--bad) 55%, var(--border));
+  background: color-mix(in srgb, var(--bad) 10%, var(--surface));
+  border-radius: 10px;
+  color: var(--bad);
+  font-size: 12.5px;
+}
+.kitchen-late-banner span { color: var(--muted); }
+.toast.kitchen.late {
+  border-color: color-mix(in srgb, var(--bad) 70%, var(--border));
+  background: color-mix(in srgb, var(--bad) 8%, var(--surface));
+}
 .ticket-customer { font-size: 11.5px; color: var(--muted-2); }
 .ticket-item {
   display: grid;
@@ -1027,6 +1056,13 @@ body.kitchen-mode .ticket-items { font-size: 13px; }
 }
 .pix-block-head .hint { font-size: 10px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .pix-facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; }
+.pix-alert { margin: 10px 12px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; display: grid; gap: 4px; font-size: 12px; }
+.pix-alert strong { font-size: 12px; }
+.pix-alert .help { font-size: 11px; }
+.pix-alert.danger { border-color: #d64545; background: rgba(214, 69, 69, .16); }
+.pix-alert.danger strong { color: #e05555; }
+.pix-alert.ok { border-color: #2f9e6e; background: rgba(47, 158, 110, .12); }
+.pix-alert.ok strong { color: #2f9e6e; }
 .pix-fact { padding: 9px 12px; border-bottom: 1px solid var(--border); min-width: 0; }
 .pix-fact:nth-child(odd) { border-right: 1px solid var(--border); }
 .pix-fact:nth-last-child(-n+2) { border-bottom: 0; }

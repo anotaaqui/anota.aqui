@@ -130,12 +130,32 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
         "pix_modal": policy.pix_modal,
         "pix_key": get_pix_key(conn),
         "manual_confirmation": get_manual_confirmation(conn),
+        "auto_link_pix": get_auto_link_pix(conn),
     }
 
 
 def get_pix_key(conn: sqlite3.Connection) -> str:
     row = conn.execute("SELECT value FROM settings WHERE key = 'payment.pix_key'").fetchone()
     return str(row["value"]).strip() if row is not None else ""
+
+
+def get_auto_link_pix(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'payment.auto_link_pix'"
+    ).fetchone()
+    return row is not None and str(row["value"]) == "1"
+
+
+def set_auto_link_pix(conn: sqlite3.Connection, enabled: bool) -> bool:
+    value = "1" if enabled else "0"
+    conn.execute(
+        """INSERT INTO settings (key, value, updated_at)
+           VALUES ('payment.auto_link_pix', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET
+             value = excluded.value, updated_at = excluded.updated_at""",
+        (value, _now()),
+    )
+    return enabled
 
 
 def get_manual_confirmation(conn: sqlite3.Connection) -> bool:
