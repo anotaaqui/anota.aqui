@@ -50,6 +50,7 @@
 - [ ] Testes de contrato do invariante no CI
 - [x] CI de testes, schema, contratos e invariantes (`.github/workflows/ci.yml`)
 - [x] Binário único do companion com SHA256 (`bun run build:exe`)
+- [x] Instalador Windows com verificação ponta a ponta (`installer/install.ps1`)
 - [ ] Assinatura Authenticode do binário
 - [ ] Empacotamento e assinatura da extensão (AMO)
 - [ ] Justificativa de `nativeMessaging` para revisão

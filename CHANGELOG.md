@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.1.0-dev.4] - 2026-11-26
+
+### Adicionado
+- **Instalador Windows** (`installer/install.ps1`) com 8 etapas: pré-checagem, dependências via winget, build, binários com hash, native host, extensão em perfil dedicado, MCP/skills no OpenCode e verificação ponta a ponta.
+- Modos `-DryRun`, `-VerifyOnly`, `-Uninstall`, `-LaunchFirefox` e flags de corte por etapa.
+- Cinco **skills** operacionais: triagem, pagamento, status de entrega, cadastro de cliente e despacho assistido.
+- `docs/install.md` com o que é automático, o que é humano e solução de problemas.
+- `tools/ascii-ps1.py`: normaliza `.ps1` para ASCII (PowerShell 5.1 lê sem BOM como ANSI).
+
 ## [0.1.0-dev.3] - 2026-11-26
 
 ### Adicionado
