@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Verifica os invariantes de segurança do produto.
 
-1. O módulo do WhatsApp não contém caminho de envio.
-2. Nenhum código lê o clipboard.
-3. Nenhum link abre o WhatsApp com texto pré-preenchido.
+1. O preenchimento manual continua sem tecla de envio.
+2. O envio automático existe apenas em autosend.py, fica desligado por padrão
+   e passa por auto_reply.py com o toggle confirmado.
+3. Nenhum código lê o clipboard.
+4. Nenhum link abre o WhatsApp com texto pré-preenchido.
 
 Uso: python tools/check-invariants.py
 Exit code 1 se qualquer invariante falhar.
@@ -81,7 +83,7 @@ def check_whatsapp_module() -> None:
         for match in re.finditer(r"^def\s+(send|enviar|submit)\w*", code, re.M):
             fail(f"{path.name}: define função de envio '{match.group(1)}'")
 
-    ok(f"{len(files)} módulo(s) de WhatsApp sem caminho de envio")
+    ok(f"{len(files)} módulo(s) de WhatsApp; envio manual continua sem tecla de envio")
 
 
 def check_no_clipboard_read() -> None:
@@ -117,6 +119,24 @@ def check_composer_sem_envio() -> None:
     ok("preenchimento do campo sem tecla de envio")
 
 
+def check_auto_send_gate() -> None:
+    autosend = WHATSAPP_DIR / "autosend.py"
+    auto_reply = WHATSAPP_DIR / "auto_reply.py"
+    settings_file = WHATSAPP_DIR / "settings.py"
+    if not autosend.exists() or "press_enter" not in autosend.read_text(encoding="utf-8"):
+        fail("autosend.py ausente ou sem press_enter")
+        return
+    reply_code = auto_reply.read_text(encoding="utf-8") if auto_reply.exists() else ""
+    if "auto_settings.enabled" not in reply_code or "auto_reply_job" not in reply_code:
+        fail("auto_reply.py sem trava de configuração ou sem envio controlado")
+        return
+    settings_code = settings_file.read_text(encoding="utf-8") if settings_file.exists() else ""
+    if '"0"' not in settings_code:
+        fail("resposta automática não está desligada por padrão")
+        return
+    ok("envio automático restrito, desligado por padrão e sob confirmação")
+
+
 def check_no_prefilled_links() -> None:
     roots = [PY_SRC_DIR, TS_SRC_DIR]
     offenders = []
@@ -137,6 +157,7 @@ def main() -> int:
     print("== invariantes ==")
     check_whatsapp_module()
     check_composer_sem_envio()
+    check_auto_send_gate()
     check_no_clipboard_read()
     check_no_prefilled_links()
 

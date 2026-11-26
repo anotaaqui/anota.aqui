@@ -329,6 +329,7 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
 
         analysis = classify(body, direction)
         stamp = now + index
+        message_id = uuid7(now)
         conn.execute(
             """INSERT INTO whatsapp_messages
                (id, thread_id, customer_id, wa_message_id, direction, author, body,
@@ -336,7 +337,7 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
                 sent_at, created_at, llm_status)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
-                uuid7(now),
+                message_id,
                 thread["id"],
                 customer["id"],
                 wa_id,
@@ -357,7 +358,13 @@ def ingest(conn: sqlite3.Connection, payload: dict[str, Any]) -> dict[str, Any]:
         )
         stored += 1
         stored_messages.append(
-            {"direction": direction, "body": body, "sent_at": sent_at}
+            {
+                "id": message_id,
+                "wa_message_id": wa_id,
+                "direction": direction,
+                "body": body,
+                "sent_at": sent_at,
+            }
         )
         if direction == "in":
             conn.execute(

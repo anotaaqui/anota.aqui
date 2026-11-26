@@ -1,0 +1,408 @@
+"""Resposta automática do WhatsApp, sob responsabilidade do usuário.
+
+O envio só acontece quando o toggle está ligado. A mensagem nova é classificada
+antes: pedido, saudação, pagamento, dúvida, reclamação ou agradecimento. Fornecedor
+e contatos marcados como "outro" nunca recebem resposta automática.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import threading
+import time
+import unicodedata
+from typing import Any
+
+from ..ai import deepseek as ai_deepseek
+from ..ai import settings as ai_settings
+from ..catalog.context import menu_context
+from ..db import open_db
+from ..money import cents_to_brl
+from ..payments.settings import snapshot as payment_snapshot
+from ..paths import resolve_db_path
+from . import composer, contacts
+from . import settings as auto_settings
+
+GREETING_RE = re.compile(
+    r"^(bom dia|boa tarde|boa noite|oi+|ola|opa|e ai|eai|salve)\b"
+)
+ORDER_WORDS = (
+    "pedido",
+    "pedir",
+    "quero",
+    "gostaria",
+    "marmita",
+    "prato",
+    "comida",
+    "lanche",
+    "bebida",
+    "coca",
+    "suco",
+    "cardapio",
+    "menu",
+    "preco",
+    "valor",
+    "quanto",
+    "porcao",
+    "combo",
+    "sobremesa",
+    "tem ",
+)
+PAYMENT_WORDS = (
+    "pix",
+    "pagamento",
+    "paguei",
+    "chave",
+    "comprovante",
+    "transfer",
+    "cartao",
+    "dinheiro",
+    "entregador",
+)
+COMPLAINT_WORDS = (
+    "reclama",
+    "ruim",
+    "errado",
+    "frio",
+    "fria",
+    "atras",
+    "demor",
+    "faltou",
+    "veio",
+)
+THANKS_WORDS = ("obrigad", "valeu", "agradec")
+QUESTION_WORDS = ("como", "qual", "quando", "onde", "quanto", "tem ")
+
+STATUS_LABELS = {
+    "draft": "em rascunho",
+    "quoted": "orçado",
+    "awaiting_payment": "aguardando pagamento",
+    "paid_confirmed": "na fila da cozinha",
+    "dispatched": "na fila da cozinha",
+    "in_production": "em preparo",
+    "ready": "pronto",
+    "out_for_delivery": "saiu para entrega",
+    "delivered": "entregue",
+    "picked_up": "retirado",
+}
+
+
+def _now() -> int:
+    return int(time.time() * 1000)
+
+
+def _normalize(text: str) -> str:
+    value = " ".join(str(text or "").strip().lower().split())
+    return (
+        unicodedata.normalize("NFKD", value)
+        .encode("ascii", "ignore")
+        .decode()
+    )
+
+
+def classify(text: str) -> dict[str, Any]:
+    value = _normalize(text)
+    if not value:
+        return {"kind": "other", "should_reply": False, "text": value}
+    has_order = any(word in value for word in ORDER_WORDS)
+    has_payment = any(word in value for word in PAYMENT_WORDS)
+    has_complaint = any(word in value for word in COMPLAINT_WORDS)
+    has_thanks = any(word in value for word in THANKS_WORDS)
+    has_question = "?" in value or any(word in value for word in QUESTION_WORDS)
+
+    if GREETING_RE.match(value) and len(value) <= 48 and not (has_order or has_payment):
+        kind = "greeting"
+    elif has_payment:
+        kind = "payment"
+    elif has_complaint:
+        kind = "complaint"
+    elif has_order:
+        kind = "order"
+    elif has_thanks:
+        kind = "thanks"
+    elif has_question:
+        kind = "question"
+    else:
+        kind = "other"
+    return {
+        "kind": kind,
+        "should_reply": kind != "other",
+        "text": value,
+    }
+
+
+def _customer(conn: sqlite3.Connection, thread_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """SELECT c.id, c.name, c.phone_e164 AS phone
+           FROM whatsapp_threads t JOIN customers c ON c.id = t.customer_id
+           WHERE t.id = ?""",
+        (thread_id,),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def _open_order(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """SELECT id, number, status, total_cents, payment_method, payment_status,
+                  discount_cents
+           FROM orders
+           WHERE customer_id = ? AND status NOT IN ('delivered','picked_up','canceled','refunded')
+           ORDER BY created_at DESC LIMIT 1""",
+        (customer_id,),
+    ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def _menu_text(conn: sqlite3.Connection) -> str:
+    menu = menu_context(conn)
+    lines = ["*Cardápio*"]
+    count = 0
+    for category in menu[:3]:
+        lines.append(f"*{category['category']}*")
+        for item in category["items"][:6]:
+            lines.append(f"• {item['name']} — {cents_to_brl(item['price_cents'])}")
+            count += 1
+            if count >= 6:
+                break
+        if count >= 6:
+            break
+    if count == 0:
+        return "Estou sem itens ativos no cardápio agora."
+    lines.append("Me diga o que você quer pedir.")
+    return "\n".join(lines)
+
+
+def _payment_text(conn: sqlite3.Connection, customer_id: str) -> str:
+    order = _open_order(conn, customer_id)
+    payment = payment_snapshot(conn)
+    if order is None:
+        return "Me diga o valor ou o item que você quer pagar."
+    total = cents_to_brl(int(order["total_cents"]))
+    if order["payment_method"] in ("cash", "card"):
+        method = "dinheiro ou cartão" if order["payment_method"] == "cash" else "cartão"
+        return (
+            f"Seu pedido está em {total}. O pagamento é na entrega, em {method}. "
+            "Seu pedido está na fila da cozinha. Chega rapidinho."
+        )
+    key = payment.get("pix_key") or ""
+    if payment.get("mode") == "mercadopago" and key:
+        return (
+            f"Seu pedido está em {total}.\n*Pix:* {key}\n"
+            "A confirmação é automática; eu te aviso assim que o pagamento cair."
+        )
+    return f"Seu pedido está em {total}.\n*Pix:* {key}\nPode enviar o comprovante."
+
+
+def heuristic_reply(
+    conn: sqlite3.Connection,
+    customer: dict[str, Any],
+    text: str,
+    kind: str,
+) -> str:
+    name = str(customer.get("name") or "").split()[0] or "tudo bem"
+    order = _open_order(conn, customer["id"])
+    if kind == "greeting":
+        return f"Olá, {name}! Você quer ver o cardápio ou fazer um pedido?"
+    if kind == "payment":
+        return _payment_text(conn, customer["id"])
+    if kind == "complaint":
+        return "Sinto muito por isso. Vou verificar seu pedido e já te respondo."
+    if kind == "thanks":
+        return "De nada! Chega rapidinho."
+    if kind in ("order", "question") and order is not None:
+        total = cents_to_brl(int(order["total_cents"]))
+        status = STATUS_LABELS.get(order["status"], order["status"])
+        if kind == "question":
+            return f"Seu pedido está {status}. Total: {total}. Chega rapidinho."
+        return (
+            f"Anotei seu pedido. Total: {total}. "
+            "Como prefere pagar: Pix ou ao entregador?"
+        )
+    if kind in ("order", "question"):
+        return _menu_text(conn)
+    return "Recebi sua mensagem. Me diga como posso ajudar com o pedido."
+
+
+def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any] | None:
+    order = _open_order(conn, customer_id)
+    if order is None:
+        return None
+    items = conn.execute(
+        """SELECT name_snapshot, qty, unit_price_cents, notes
+           FROM order_items WHERE order_id = ? ORDER BY created_at""",
+        (order["id"],),
+    ).fetchall()
+    return {
+        "status": order["status"],
+        "itens": [
+            {
+                "nome": item["name_snapshot"],
+                "qtd": item["qty"],
+                "preco": cents_to_brl(item["unit_price_cents"]),
+                "observacao": item["notes"],
+            }
+            for item in items
+        ],
+        "total": cents_to_brl(order["total_cents"]),
+        "desconto": cents_to_brl(order["discount_cents"]),
+        "forma_pagamento": order["payment_method"],
+        "pagamento": order["payment_status"],
+    }
+
+
+def _llm_reply(
+    conn: sqlite3.Connection,
+    thread_id: str,
+    customer: dict[str, Any],
+) -> str | None:
+    if not ai_settings.ready(conn):
+        return None
+    settings = ai_settings.get(conn)
+    key = ai_settings.get_key(conn)
+    rows = conn.execute(
+        """SELECT direction, body FROM whatsapp_messages
+           WHERE thread_id = ?
+           ORDER BY COALESCE(sent_at, created_at) DESC, created_at DESC
+           LIMIT 12""",
+        (thread_id,),
+    ).fetchall()
+    payment = payment_snapshot(conn)
+    result = ai_deepseek.suggest_reply(
+        settings,
+        key,
+        contact_name=customer.get("name") or "",
+        messages=[dict(row) for row in reversed(rows)],
+        menu=menu_context(conn),
+        payment_mode=payment["mode"],
+        pix_key=payment["pix_key"],
+        order=_order_context(conn, customer["id"]),
+    )
+    if not result.get("should_reply"):
+        return None
+    if result.get("contact_kind") in ("supplier", "other"):
+        return None
+    body = str(result.get("body") or "").strip()
+    return body or None
+
+
+def generate(
+    conn: sqlite3.Connection,
+    thread_id: str,
+    text: str,
+    *,
+    mode: str,
+) -> tuple[str | None, str]:
+    customer = _customer(conn, thread_id)
+    if customer is None:
+        return None, "other"
+    kind = classify(text)["kind"]
+    if kind == "other":
+        return None, kind
+    if mode == "llm":
+        try:
+            body = _llm_reply(conn, thread_id, customer)
+        except Exception:  # noqa: BLE001
+            body = None
+        if body:
+            return body, kind
+    return heuristic_reply(conn, customer, text, kind), kind
+
+
+def _process(
+    conn: sqlite3.Connection,
+    thread_id: str,
+    message_id: str,
+    text: str,
+    *,
+    mode: str | None = None,
+) -> dict[str, Any] | None:
+    selected = mode if mode in auto_settings.MODES else auto_settings.mode(conn)
+    customer = _customer(conn, thread_id)
+    if customer is None:
+        return None
+    if contacts.get_kind(conn, customer["id"]) in ("supplier", "other"):
+        return None
+    try:
+        conn.execute(
+            """INSERT INTO auto_reply_log
+                 (message_id, thread_id, mode, kind, body, status, error, created_at, sent_at)
+               VALUES (?, ?, ?, NULL, NULL, 'queued', NULL, ?, NULL)""",
+            (message_id, thread_id, selected, _now()),
+        )
+    except sqlite3.IntegrityError:
+        return None
+
+    reply, kind = generate(conn, thread_id, text, mode=selected)
+    if not reply:
+        conn.execute(
+            "UPDATE auto_reply_log SET kind = ?, status = 'skipped' WHERE message_id = ?",
+            (kind, message_id),
+        )
+        return None
+    try:
+        result = composer.auto_reply_job(
+            reply,
+            phone=customer.get("phone"),
+            expected_name=customer.get("name"),
+        )
+    except Exception as error:  # noqa: BLE001
+        conn.execute(
+            "UPDATE auto_reply_log SET kind = ?, body = ?, status = 'error', error = ? WHERE message_id = ?",
+            (kind, reply, str(error)[:300], message_id),
+        )
+        return None
+    now = _now()
+    conn.execute(
+        """UPDATE auto_reply_log
+           SET kind = ?, body = ?, status = 'sent', sent_at = ?
+           WHERE message_id = ?""",
+        (kind, reply, now, message_id),
+    )
+    print(
+        f"[auto] resposta enviada para {customer.get('name') or 'cliente'}: {kind}",
+        flush=True,
+    )
+    return {"kind": kind, "body": reply, "sent": bool(result.get("sent"))}
+
+
+def _worker(db_path: str, thread_id: str, message_id: str, text: str) -> None:
+    conn = None
+    try:
+        conn = open_db(db_path)
+        if not auto_settings.enabled(conn):
+            return
+        _process(conn, thread_id, message_id, text)
+    except Exception as error:  # noqa: BLE001
+        print(f"[auto] erro: {str(error)[:160]}", flush=True)
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def schedule(
+    db_path: str | None,
+    thread_id: str,
+    messages: list[dict[str, Any]] | None,
+) -> None:
+    """Agenda uma resposta para a última mensagem nova recebida do cliente."""
+    inbound = [
+        message
+        for message in (messages or [])
+        if message.get("direction") != "out" and message.get("id") and message.get("body")
+    ]
+    if not inbound:
+        return
+    message = inbound[-1]
+    thread = threading.Thread(
+        target=_worker,
+        args=(
+            str(db_path or resolve_db_path()),
+            thread_id,
+            str(message["id"]),
+            str(message["body"]),
+        ),
+        daemon=True,
+        name="auto-reply",
+    )
+    thread.start()

@@ -26,7 +26,7 @@ from ..db import open_db, transaction
 from ..orders import ai as orders_ai
 from ..orders import discount_intent
 from ..orders import payment_intent
-from . import composer, inbound
+from . import auto_reply, autosend, composer, inbound
 
 _ws_lock = threading.RLock()
 _active_ws: Any = None
@@ -245,26 +245,31 @@ def run_forever(db_path: str | Path) -> None:
             while not _stopping.is_set():
                 context = _whatsapp_context(ws)
                 if context:
+                    evaluate = lambda script: _evaluate(ws, context, script)
+                    navigate = lambda target: _send(
+                        ws,
+                        _next_request_id(),
+                        "browsingContext.navigate",
+                        {"context": context, "url": target, "wait": "none"},
+                    )
+                    perform = lambda actions: _send(
+                        ws,
+                        _next_request_id(),
+                        "input.performActions",
+                        {"context": context, "actions": actions},
+                    )
+                    activate = lambda: _send(
+                        ws,
+                        _next_request_id(),
+                        "browsingContext.activate",
+                        {"context": context},
+                    )
                     composer.process_jobs(
-                        lambda script: _evaluate(ws, context, script),
-                        lambda target: _send(
-                            ws,
-                            _next_request_id(),
-                            "browsingContext.navigate",
-                            {"context": context, "url": target, "wait": "none"},
-                        ),
-                        lambda actions: _send(
-                            ws,
-                            _next_request_id(),
-                            "input.performActions",
-                            {"context": context, "actions": actions},
-                        ),
-                        lambda: _send(
-                            ws,
-                            _next_request_id(),
-                            "browsingContext.activate",
-                            {"context": context},
-                        ),
+                        evaluate,
+                        navigate,
+                        perform,
+                        activate,
+                        send_key=lambda: autosend.press_enter(perform),
                     )
                     payload = _evaluate(ws, context)
                     if payload and payload.get("messages"):
@@ -338,6 +343,11 @@ def run_forever(db_path: str | Path) -> None:
                                                 f"[whatsapp] pedido #{moved['number']} aguardando pagamento",
                                                 flush=True,
                                             )
+                                    auto_reply.schedule(
+                                        db_path,
+                                        result["thread"]["id"],
+                                        result.get("stored_messages", []),
+                                    )
                         finally:
                             conn.close()
                 else:

@@ -92,6 +92,8 @@ class _Job:
     paste_only: bool = False
     image_path: str | None = None
     open_only: bool = False
+    auto_send: bool = False
+    allow_navigate: bool = True
     done: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] | None = None
     error: str | None = None
@@ -206,11 +208,40 @@ def open_chat(
     return job.result or {}
 
 
+def auto_reply_job(
+    body: str,
+    *,
+    phone: str | None = None,
+    expected_name: str | None = None,
+    timeout: float = 60,
+) -> dict[str, Any]:
+    """Enfileira uma resposta automática; o envio só ocorre com o toggle ligado."""
+    text = (body or "").strip()
+    if not text:
+        raise ComposerError("mensagem vazia")
+    if not _READY.is_set():
+        raise ComposerError("leitura BiDi offline; abra o Firefox pelo atalho anota.aqui")
+    job = _Job(
+        body=text,
+        phone=phone,
+        expected_name=expected_name,
+        auto_send=True,
+        allow_navigate=False,
+    )
+    _JOBS.put(job)
+    if not job.done.wait(timeout):
+        raise ComposerError("tempo esgotado ao enviar a resposta automática")
+    if job.error:
+        raise ComposerError(job.error)
+    return job.result or {}
+
+
 def process_jobs(
     evaluate: Callable[[str], dict[str, Any] | None],
     navigate: Callable[[str], None],
     perform: Callable[[list[dict[str, Any]]], None],
     activate: Callable[[], None],
+    send_key: Callable[[], None] | None = None,
 ) -> None:
     """Executa os jobs pendentes na thread que possui a sessão BiDi."""
     while True:
@@ -219,7 +250,7 @@ def process_jobs(
         except queue.Empty:
             return
         try:
-            job.result = _run(job, evaluate, navigate, perform, activate)
+            job.result = _run(job, evaluate, navigate, perform, activate, send_key)
         except Exception as error:  # noqa: BLE001
             job.error = str(error) or "falha ao preencher o campo"
         finally:
@@ -232,6 +263,7 @@ def _run(
     navigate: Callable[[str], None],
     perform: Callable[[list[dict[str, Any]]], None],
     activate: Callable[[], None],
+    send_key: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     _activate(activate)
     digits = _digits(job.phone)
@@ -239,6 +271,8 @@ def _run(
     matched = bool(state and _matches(state, digits, job.expected_name))
 
     if not state or not state.get("main") or not state.get("composer") or not matched:
+        if not job.allow_navigate:
+            raise ComposerError("a conversa do cliente não está aberta")
         if len(digits) < 10:
             raise ComposerError("abra a conversa do cliente no WhatsApp Web antes de preencher")
         navigate(f"https://web.whatsapp.com/send?phone={digits}")
@@ -279,11 +313,21 @@ def _run(
     if not after or not after.get("text"):
         raise ComposerError("não foi possível preencher o campo; confirme o foco na aba do WhatsApp")
 
-    return {
+    result = {
         "chat": after.get("name") or state.get("name") or "",
         "text": after.get("text"),
         "chars": len(after.get("text") or ""),
     }
+    if job.auto_send:
+        if send_key is None:
+            raise ComposerError("envio automático indisponível")
+        send_key()
+        time.sleep(0.8)
+        sent_state = _safe_evaluate(evaluate)
+        if sent_state and sent_state.get("text"):
+            raise ComposerError("não foi possível enviar; o campo ainda tem texto")
+        result["sent"] = True
+    return result
 
 
 def _paste(

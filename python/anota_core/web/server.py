@@ -36,6 +36,7 @@ from ..whatsapp import bidi as whatsapp_bidi
 from ..whatsapp import composer as whatsapp_composer
 from ..whatsapp import contacts as whatsapp_contacts
 from ..whatsapp import inbound as whatsapp_inbound
+from ..whatsapp import settings as whatsapp_settings
 from ..whatsapp import menu_card as whatsapp_menu_card
 from ..whatsapp.composer import ComposerError
 from ..whatsapp.menu_card import MenuCardError
@@ -523,6 +524,10 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         "mp": mp_panel.stats(conn, days=30),
         "printing": printing.config(conn),
         "kitchen": kitchen_settings.snapshot(conn),
+        "auto_reply": {
+            **whatsapp_settings.snapshot(conn),
+            "llm_ready": ai_settings.ready(conn),
+        },
         "whatsapp": whatsapp_inbound.overview(conn),
         "ai": ai_settings.snapshot(conn),
         "features": {"order_detect": True, "menu_assistant": True},
@@ -1433,6 +1438,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/payment/pix-modal":
                 self._json(200, _set_pix_modal(conn, body))
+                return
+            if path == "/api/whatsapp/auto-reply":
+                result = whatsapp_settings.set_auto_reply(
+                    conn,
+                    enabled=bool(body.get("enabled")),
+                    mode=str(body.get("mode") or "heuristic"),
+                )
+                result["llm_ready"] = ai_settings.ready(conn)
+                self._json(200, {"ok": True, "auto_reply": result})
                 return
             if path == "/api/kitchen/config":
                 kitchen_settings.set_tolerance_minutes(

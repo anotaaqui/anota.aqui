@@ -2198,9 +2198,9 @@ function settings(data) {
       <label class="switch" style="margin-top:10px">
         <input type="checkbox" id="ai-auto" ${state.autoReply ? "checked" : ""} ${ai.configured ? "" : "disabled"}>
         <span class="track"></span>
-        <span>Gerar resposta automaticamente</span>
+        <span>Gerar sugestão automaticamente</span>
       </label>
-      <div class="help">Ao abrir uma conversa de cliente com mensagem nova, o LLM prepara a sugestão. Você revisa e preenche; nada é enviado.</div>
+      <div class="help">Ao abrir uma conversa de cliente com mensagem nova, o LLM prepara a sugestão. Você revisa e preenche; nada é enviado por esta opção.</div>
       <div class="form-grid" style="margin-top:12px">
         <label class="field"><span>Modelo</span><input class="input" id="ai-model" value="${esc(ai.model || "deepseek-chat")}"></label>
         <label class="field"><span>Base URL</span><input class="input" id="ai-base" value="${esc(ai.base_url || "https://api.deepseek.com")}"></label>
@@ -2220,6 +2220,32 @@ function settings(data) {
         <div>A chave fica cifrada com DPAPI neste computador e nunca é devolvida pela API. O texto das conversas só é enviado ao DeepSeek quando o LLM está ligado. Sem chave, a triagem é local por regras e as funções de LLM ficam desativadas.</div>
       </div>
       ${ai.last_error ? `<div class="note" style="margin-top:12px"><span>${icon("info", 18)}</span><div>${esc(ai.last_error)}</div></div>` : ""}
+    </div>
+  </div>
+
+  <div class="card" id="auto-reply" style="margin-bottom:16px">
+    <div class="card-head"><h3>Resposta automática</h3><span class="hint">envio sob sua responsabilidade</span></div>
+    <div class="card-body">
+      <label class="switch">
+        <input type="checkbox" id="auto-send-enabled" ${data.auto_reply?.enabled ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Enviar respostas automaticamente pelo WhatsApp</span>
+      </label>
+      <div class="form-grid" style="margin-top:12px">
+        <label class="field"><span>Modo</span>
+          <select class="input" id="auto-send-mode">
+            <option value="heuristic" ${data.auto_reply?.mode !== "llm" ? "selected" : ""}>Heurístico (sem LLM)</option>
+            <option value="llm" ${data.auto_reply?.mode === "llm" ? "selected" : ""}>LLM (DeepSeek)</option>
+          </select>
+        </label>
+      </div>
+      <div class="help">O sistema varre mensagens novas, separa pedido, saudação, pagamento, dúvida e reclamação, e responde apenas clientes. Fornecedor e contatos marcados como "outro" ficam de fora.</div>
+      <div class="note privacy" style="margin-top:10px">
+        <span>${icon("info", 18)}</span>
+        <div>O envio usa sua conta do WhatsApp e é de sua responsabilidade. Com o toggle desligado, nada é enviado.</div>
+      </div>
+      ${!data.ai?.configured ? `<div class="help">O modo LLM exige a chave do DeepSeek configurada acima; sem chave, o sistema usa o heurístico.</div>` : ""}
+      <div class="row" style="margin-top:12px"><button class="btn primary" data-action="auto-send-save">Salvar resposta automática</button></div>
     </div>
   </div>
 
@@ -3777,6 +3803,35 @@ document.addEventListener("click", async (event) => {
       state.kc.preview = null;
       kcModal();
       break;
+
+    case "auto-send-save": {
+      const enabled = Boolean(($("#auto-send-enabled") || {}).checked);
+      const mode = (($("#auto-send-mode") || {}).value) || "heuristic";
+      if (enabled && mode === "llm" && !state.data.ai?.configured) {
+        toast("Configure a chave do DeepSeek para usar o modo LLM", "bad");
+        break;
+      }
+      openModal({
+        title: enabled ? "Ativar resposta automática" : "Desativar resposta automática",
+        body: enabled
+          ? `<p class="muted" style="margin:0 0 10px;font-size:13px">O sistema vai ler mensagens novas e responder sozinho aos clientes no modo <strong>${mode === "llm" ? "LLM" : "heurístico"}</strong>.</p>
+             <div class="note privacy"><span>${icon("info", 18)}</span><div>O envio usa sua conta do WhatsApp e é de sua responsabilidade. Pedidos, saudações, pagamentos, dúvidas e reclamações podem receber resposta; fornecedor, spam e contatos marcados como "outro" não recebem.</div></div>`
+          : `<p class="muted" style="margin:0;font-size:13px">As respostas automáticas serão desligadas. Nenhuma mensagem será enviada até você ligar de novo.</p>`,
+        confirmLabel: enabled ? "Ativar e assumir" : "Desativar",
+        danger: enabled,
+        onConfirm: async () => {
+          try {
+            await api("/api/whatsapp/auto-reply", { enabled, mode });
+            closeModal();
+            await load();
+            toast(enabled ? `Resposta automática ligada (${mode === "llm" ? "LLM" : "heurístico"})` : "Resposta automática desligada", "ok");
+          } catch (error) {
+            toast(error.message || "Falha ao salvar a resposta automática", "bad");
+          }
+        },
+      });
+      break;
+    }
 
     case "kitchen-save": {
       const tolerance = parseInt(($("#kitchen-tolerance") || {}).value, 10) || 25;

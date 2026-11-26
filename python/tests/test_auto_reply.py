@@ -1,0 +1,140 @@
+import time
+
+from anota_core.customers import payment_methods
+from anota_core.db import make_test_db
+from anota_core.orders.repo import create_order
+from anota_core.outbox.repo import ensure_customer
+from anota_core.payments.settings import set_pix_key
+from anota_core.whatsapp import auto_reply, composer, contacts
+from anota_core.whatsapp import settings as auto_settings
+
+
+def setup():
+    conn = make_test_db()
+    now = int(time.time() * 1000)
+    customer = ensure_customer(conn, "+55 11 99999-0000", "Joao")
+    conn.execute(
+        """INSERT INTO whatsapp_threads
+           (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+           VALUES ('thr_auto', ?, ?, ?, ?, ?)""",
+        (customer["id"], "+5511999990000", now, now, now),
+    )
+    conn.execute(
+        """INSERT INTO categories
+           (id, name, slug, sort, active, created_at, updated_at)
+           VALUES ('cat_1', 'Pratos', 'pratos', 0, 1, ?, ?)""",
+        (now, now),
+    )
+    conn.execute(
+        """INSERT INTO items
+           (id, category_id, name, description, price_cents, station_id, active, sort, created_at, updated_at)
+           VALUES ('it_1', 'cat_1', 'Frango à Milanesa', 'Com arroz e feijão', 2400, NULL, 1, 0, ?, ?)""",
+        (now, now),
+    )
+    conn.commit()
+    return conn, customer
+
+
+def test_configuracao_desligada_por_padrao_e_modos() -> None:
+    conn, _ = setup()
+    assert auto_settings.snapshot(conn) == {"enabled": False, "mode": "heuristic"}
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    assert auto_settings.snapshot(conn) == {"enabled": True, "mode": "llm"}
+    auto_settings.set_auto_reply(conn, enabled=False, mode="invalido")
+    assert auto_settings.snapshot(conn) == {"enabled": False, "mode": "heuristic"}
+    conn.close()
+
+
+def test_classifica_pedido_saudacao_pagamento_e_outros() -> None:
+    assert auto_reply.classify("bom dia")["kind"] == "greeting"
+    assert auto_reply.classify("bom dia, quero uma marmita")["kind"] == "order"
+    assert auto_reply.classify("quero duas marmitas")["kind"] == "order"
+    assert auto_reply.classify("vou pagar no pix")["kind"] == "payment"
+    assert auto_reply.classify("veio errado e frio")["kind"] == "complaint"
+    assert auto_reply.classify("obrigado")["kind"] == "thanks"
+    assert auto_reply.classify("xyz") == {
+        "kind": "other",
+        "should_reply": False,
+        "text": "xyz",
+    }
+    conn, _ = setup()
+    city = auto_reply.classify("qual o horário?")
+    assert city["kind"] == "question"
+    conn.close()
+
+
+def test_resposta_heuristica_usa_cardapio_e_pedido() -> None:
+    conn, customer = setup()
+    greeting = auto_reply.heuristic_reply(
+        conn, customer, "bom dia", "greeting"
+    )
+    assert greeting.startswith("Olá, Joao!")
+
+    menu = auto_reply.heuristic_reply(conn, customer, "qual o cardápio?", "order")
+    assert "Frango à Milanesa" in menu
+    assert "R$ 24,00" in menu
+
+    set_pix_key(conn, "21973653325")
+    order = create_order(
+        conn,
+        customer_id=customer["id"],
+        channel="whatsapp",
+        items=[{"name": "Frango à Milanesa", "unit_price_cents": 2400, "qty": 1}],
+    )
+    conn.execute(
+        "UPDATE orders SET payment_method = 'pix_static', total_cents = 2400 WHERE id = ?",
+        (order["id"],),
+    )
+    payment = auto_reply.heuristic_reply(
+        conn, customer, "vou pagar no pix", "payment"
+    )
+    assert "R$ 24,00" in payment
+    assert "21973653325" in payment
+    conn.close()
+
+
+def test_processa_uma_vez_e_respeita_fornecedor(monkeypatch) -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    sent = []
+
+    def fake_send(body, *, phone=None, expected_name=None, timeout=60):
+        sent.append((body, phone, expected_name))
+        return {"sent": True}
+
+    monkeypatch.setattr(composer, "auto_reply_job", fake_send)
+    result = auto_reply._process(conn, "thr_auto", "msg_1", "bom dia")
+    assert result is not None
+    assert result["sent"] is True
+    assert sent and sent[0][0].startswith("Olá, Joao!")
+    log = conn.execute(
+        "SELECT status, kind, body FROM auto_reply_log WHERE message_id = 'msg_1'"
+    ).fetchone()
+    assert log["status"] == "sent"
+    assert log["kind"] == "greeting"
+    assert "Olá" in log["body"]
+
+    assert auto_reply._process(conn, "thr_auto", "msg_1", "bom dia") is None
+    assert len(sent) == 1
+
+    contacts.set_kind(conn, customer["id"], "supplier")
+    assert auto_reply._process(conn, "thr_auto", "msg_2", "quero uma marmita") is None
+    conn.close()
+
+
+def test_modo_llm_usa_resposta_do_modelo(monkeypatch) -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    monkeypatch.setattr(
+        auto_reply, "_llm_reply", lambda *args, **kwargs: "Resposta do modelo"
+    )
+    captured = []
+    monkeypatch.setattr(
+        composer,
+        "auto_reply_job",
+        lambda body, **kwargs: captured.append(body) or {"sent": True},
+    )
+    result = auto_reply._process(conn, "thr_auto", "msg_llm", "quero pedir")
+    assert result is not None
+    assert captured == ["Resposta do modelo"]
+    conn.close()

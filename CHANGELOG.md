@@ -5,6 +5,20 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.34] - 2026-11-26
+
+### Adicionado
+- **Resposta automática** com toggle em Ajustes, desligada por padrão e com confirmação de responsabilidade do usuário.
+- Modos **heurístico** (sem LLM) e **LLM** (DeepSeek, com fallback heurístico).
+- Classificação de cada mensagem nova: saudação, pedido, pagamento, dúvida, reclamação, agradecimento ou outro.
+- Responde apenas clientes; fornecedor, spam e contatos marcados como "outro" ficam de fora.
+- Auditoria em `auto_reply_log`, sem duplicar a mesma mensagem.
+- Envio recusado se a conversa do cliente não estiver aberta ou se o campo já tiver texto.
+- Envio automático restrito ao `autosend.py`, com invariantes atualizados; o preenchimento manual continua sem tecla de envio.
+
+### Verificação
+- 156 testes Python, schema 14, build do console e invariantes verdes.
+
 ## [0.2.0-dev.33] - 2026-11-26
 
 ### Ajustado
