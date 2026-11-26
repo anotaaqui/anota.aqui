@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.46] - 2026-11-26
+
+### Corrigido
+- Mensagens de marketing, cobrança e automação não recebem resposta automática nem cardápio.
+- A varredura de conversas não entra em loop com respostas automáticas de outros números.
+
+### Verificação
+- 183 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.45] - 2026-11-26
 
 ### Adicionado

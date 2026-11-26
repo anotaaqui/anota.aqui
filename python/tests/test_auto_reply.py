@@ -98,6 +98,36 @@ def test_resposta_heuristica_usa_cardapio_e_pedido() -> None:
     conn.close()
 
 
+def test_nao_responde_marketing_ou_automacao(monkeypatch) -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")
+    sent = []
+    monkeypatch.setattr(
+        composer,
+        "auto_reply_job",
+        lambda body, **kwargs: sent.append(body) or {"sent": True},
+    )
+    promo = (
+        "Sua Nio Fibra com benefício de Internet Móvel 5G. Tudo certo por aí? "
+        "Que tal atualizar seu plano? Clique abaixo para atualizar seu plano!"
+    )
+    body, kind = auto_reply.generate(conn, "thr_auto", promo, mode="heuristic")
+    assert body is None
+    assert kind == "other"
+    assert auto_reply._process(conn, "thr_auto", "msg_promo", promo) is None
+    assert sent == []
+
+    bot = "Humm... não consegui entender! Por favor escolha um dos botões abaixo."
+    assert auto_reply._process(conn, "thr_auto", "msg_bot", bot) is None
+    assert sent == []
+
+    log = conn.execute(
+        "SELECT status FROM auto_reply_log WHERE message_id = 'msg_promo'"
+    ).fetchone()
+    assert log["status"] == "skipped"
+    conn.close()
+
+
 def test_processa_uma_vez_e_respeita_fornecedor(monkeypatch) -> None:
     conn, customer = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="heuristic")

@@ -84,6 +84,26 @@ CANCEL_WORDS = (
     "nao quero mais o pedido",
     "nao quero esse pedido",
 )
+SPAM_WORDS = (
+    "clique abaixo",
+    "clique aqui",
+    "mensagem automatica",
+    "resposta automatica",
+    "atendimento automatico",
+    "escolha um dos botoes",
+    "selecione uma opcao",
+    "digite uma opcao",
+    "assistente virtual",
+    "nao consegui entender",
+    "atualizar seu plano",
+    "seu plano",
+    "internet movel",
+    "preco fixo",
+    "oferta especial",
+    "promocao",
+    "imperdivel",
+    "nao perca",
+)
 
 STATUS_LABELS = {
     "draft": "em rascunho",
@@ -110,6 +130,11 @@ def _normalize(text: str) -> str:
         .encode("ascii", "ignore")
         .decode()
     )
+
+
+def _is_spam(text: str) -> bool:
+    value = _normalize(text)
+    return any(word in value for word in SPAM_WORDS)
 
 
 def classify(text: str) -> dict[str, Any]:
@@ -346,6 +371,8 @@ def generate(
 ) -> tuple[str | None, str]:
     customer = _customer(conn, thread_id)
     if customer is None:
+        return None, "other"
+    if _is_spam(text):
         return None, "other"
     kind = classify(text)["kind"]
     if kind == "other":
