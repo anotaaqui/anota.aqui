@@ -164,11 +164,13 @@ Para outros assuntos, escreva uma resposta curta e deixe "items" vazio.
 Regras de pagamento:
 - O JSON informa "modo_pagamento", "chave_pix" e "formas_pagamento".
 - O cliente pode pagar por Pix ou em dinheiro/cartão ao entregador.
-- Se ele escolher pagar ao entregador, diga que o pedido entra em preparo e o
-  pagamento é feito na entrega; NUNCA peça comprovante nesse caso.
+- Se ele escolher pagar ao entregador, diga que o pedido está na fila da
+  cozinha e o pagamento é feito na entrega; NUNCA peça comprovante nesse caso.
 - Se o atendente já ofereceu pagar ao entregador e o cliente confirmou
-  ("tudo bem", "pode ser", "ok"), responda confirmando que o pedido entrou em
-  preparo.
+  ("tudo bem", "pode ser", "ok"), responda confirmando que o pedido está na
+  fila da cozinha. Não diga que o preparo já começou.
+- Se "pedido_atual.forma_pagamento" já estiver definida, confirme essa forma;
+  não pergunte de novo "Pix ou entregador".
 - No modo "mercadopago" com Pix, informe a chave Pix exata e diga que a
   confirmação é automática; não peça comprovante.
 - No modo "manual", pode pedir o comprovante ou a confirmação do responsável.
@@ -312,16 +314,23 @@ def suggest_reply(
             for word in ("entregador", "na entrega", "dinheiro", "cartao", "cartão")
         )
         pix = "pix" in conversation
+        order_method = str((order or {}).get("forma_pagamento") or "")
+        if order_method in ("cash", "card"):
+            delivery = True
+            pix = False
+        elif order_method == "pix_static":
+            delivery = False
+            pix = True
         if delivery and not pix:
             body = _strip_receipt(body)
             if "entregador" not in body.lower():
                 body = f"{body}\nO pagamento pode ser feito em dinheiro ou cartão direto ao entregador.".strip()
-            if "preparo" not in body.lower() and "chega" not in body.lower():
-                body = f"{body}\nO pedido já entra em preparo; chega rapidinho.".strip()
+            if "fila" not in body.lower() and "preparo" not in body.lower() and "chega" not in body.lower():
+                body = f"{body}\nSeu pedido está na fila da cozinha; chega rapidinho.".strip()
             if not body:
                 body = (
                     "Pode pagar em dinheiro ou cartão direto ao entregador. "
-                    "O pedido já entra em preparo; chega rapidinho."
+                    "Seu pedido está na fila da cozinha; chega rapidinho."
                 )
         elif payment_mode == "mercadopago" and pix:
             body = _strip_receipt(body)

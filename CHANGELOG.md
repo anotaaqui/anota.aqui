@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.27] - 2026-11-26
+
+### Corrigido
+- Sugestão da LLM respeita a forma de pagamento já escolhida: pedido em dinheiro/cartão na entrega não oferece Pix de novo.
+- Texto de pagamento na entrega fala em fila da cozinha, não em preparo já iniciado.
+
+### Verificação
+- 142 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.26] - 2026-11-26
 
 ### Adicionado
