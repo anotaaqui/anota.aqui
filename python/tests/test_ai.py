@@ -287,6 +287,53 @@ def test_sugestao_de_resposta(monkeypatch) -> None:
     conn.close()
 
 
+def test_retorno_pos_cancelamento_usa_contexto_do_cliente(monkeypatch) -> None:
+    captured = {}
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": (
+                "Oi, Thalita! Que bom te ver de novo. Espero que desta vez você "
+                "aproveite nossa deliciosa comida. O que você quer pedir hoje?"
+            ),
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+
+    def fake_post(base_url, api_key, payload, timeout=45):
+        captured.update(json.loads(payload["messages"][1]["content"]))
+        return {"choices": [{"message": {"content": content}}]}
+
+    monkeypatch.setattr(deepseek, "_post", fake_post)
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[
+            {"direction": "out", "body": "Pedido cancelado."},
+            {"direction": "in", "body": "Não"},
+            {"direction": "in", "body": "Oi, boa noite"},
+        ],
+        order=None,
+        customer_context={
+            "ultimo_pedido_cancelado": {"itens": [{"nome": "Marmita", "qtd": 1}]}
+        },
+        reopening=True,
+    )
+    assert captured["retorno_pos_cancelamento"] is True
+    assert (
+        captured["contexto_cliente"]["ultimo_pedido_cancelado"]["itens"][0]["nome"]
+        == "Marmita"
+    )
+    assert "deliciosa comida" in result["body"]
+    assert "pedir" in result["body"]
+    conn.close()
+
+
 def test_sugestao_bloqueia_fornecedor(monkeypatch) -> None:
     content = json.dumps(
         {

@@ -53,8 +53,17 @@ def test_cancelamento_do_operador_inicia_pos_venda(monkeypatch) -> None:
     assert sent == [flow.CLOSED_MESSAGE]
     assert flow.state(conn, "thr_flow") == "closed"
 
-    assert auto_reply._process(conn, "thr_flow", "msg_oi", "oi") is None
+    assert auto_reply._process(conn, "thr_flow", "msg_xyz", "xyz") is None
     assert len(sent) == 1
+    assert flow.state(conn, "thr_flow") == "closed"
+
+    reopened = auto_reply._process(conn, "thr_flow", "msg_oi", "oi")
+    assert reopened is not None
+    assert reopened["kind"] == "greeting"
+    assert "comida" in sent[-1]
+    assert "Marmita" in sent[-1]
+    assert sent[-1].endswith("O que você quer pedir hoje?")
+    assert flow.state(conn, "thr_flow") == "normal"
     conn.close()
 
 

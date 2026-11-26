@@ -165,6 +165,21 @@ Quando o assunto for cardápio, itens, preços ou opções:
 - Se não houver "pedido_atual" em aberto, NÃO fale de endereço, NÃO informe total
   e NÃO some os itens; apenas pergunte o que o cliente quer pedir.
 
+Se "retorno_pos_cancelamento" for true:
+- O cliente está voltando depois de um atendimento encerrado por cancelamento.
+- Cumprimente pelo nome e use "contexto_cliente" para soar pessoal; se houver
+  "ultimo_pedido_cancelado", você pode citar UM item, sem repetir o pedido todo.
+- Reconheça o retorno em uma frase leve, variando as palavras: algo como dizer
+  que espera que desta vez ele aproveite a comida do restaurante.
+- Não repita o motivo do cancelamento, não repita valores, não peça desculpas
+  longas e não fale de pagamento.
+- Termine perguntando o que ele quer pedir hoje.
+- Use no máximo 3 linhas.
+
+Use "contexto_cliente" nas demais respostas só para personalizar sem inventar:
+se o cliente já pediu antes, reconheça em uma frase curta; nunca repita pedidos
+entregues, valores antigos ou dados que não estejam no contexto.
+
 Para outros assuntos, escreva uma resposta curta e deixe "items" vazio.
 Regras de pagamento:
 - O JSON informa "modo_pagamento", "chave_pix" e "formas_pagamento".
@@ -261,6 +276,8 @@ def suggest_reply(
     order: dict[str, Any] | None = None,
     request_reference: bool = True,
     request_access: bool = True,
+    customer_context: dict[str, Any] | None = None,
+    reopening: bool = False,
     timeout: int = 45,
 ) -> dict[str, Any]:
     transcript = []
@@ -278,6 +295,8 @@ def suggest_reply(
         "modo_pagamento": payment_mode,
         "chave_pix": pix_key,
         "pedido_atual": order or {},
+        "contexto_cliente": customer_context or {},
+        "retorno_pos_cancelamento": reopening,
         "entrega_humanizada": {
             "pedir_referencia": request_reference,
             "perguntar_subida": request_access,

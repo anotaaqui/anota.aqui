@@ -5,6 +5,18 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.47] - 2026-11-26
+
+### Adicionado
+- Saudação depois do atendimento encerrado reabre a conversa automaticamente.
+- Reabertura usa o histórico e o contexto do cliente: último pedido cancelado, itens e formas de pagamento.
+- Mensagem de retorno humanizada e variada, sem roteiro rígido, lembrando que ele pode aproveitar a comida do restaurante.
+- A LLM recebe o contexto do cliente em todas as respostas para personalizar sem inventar.
+- Reprocessamento da última mensagem não respondida de uma conversa.
+
+### Verificação
+- 184 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.46] - 2026-11-26
 
 ### Corrigido

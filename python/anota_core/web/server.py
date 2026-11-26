@@ -1672,6 +1672,24 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 self._json(200, {"ok": True, **result, "payment_intent": moved})
                 return
+            if path == "/api/whatsapp/reprocess":
+                thread_id = str(body.get("thread_id") or "").strip()
+                if not whatsapp_settings.enabled(conn):
+                    raise ComposerError("resposta automática desligada")
+                row = conn.execute(
+                    """SELECT id, body FROM whatsapp_messages
+                       WHERE thread_id = ? AND direction = 'in'
+                       ORDER BY COALESCE(sent_at, created_at) DESC, created_at DESC
+                       LIMIT 1""",
+                    (thread_id,),
+                ).fetchone()
+                if row is None:
+                    raise ValueError("nenhuma mensagem do cliente nesta conversa")
+                result = whatsapp_auto_reply._process(
+                    conn, thread_id, row["id"], row["body"]
+                )
+                self._json(200, {"ok": True, "result": result})
+                return
             if path == "/api/whatsapp/kind":
                 thread_id = str(body.get("thread_id") or "").strip()
                 kind = str(body.get("kind") or "unknown").strip()

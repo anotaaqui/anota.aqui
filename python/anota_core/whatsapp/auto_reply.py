@@ -12,11 +12,13 @@ import sqlite3
 import threading
 import time
 import unicodedata
+import zlib
 from typing import Any
 
 from ..ai import deepseek as ai_deepseek
 from ..ai import settings as ai_settings
 from ..catalog.context import menu_context
+from ..customers import payment_methods
 from ..db import open_db
 from ..kitchen import settings as kitchen_settings
 from ..money import cents_to_brl
@@ -320,10 +322,90 @@ def _ensure_order_question(body: str, kind: str) -> str:
     return f"{text}\nO que você quer pedir?"
 
 
+METHOD_LABELS = {
+    "pix_static": "Pix",
+    "cash": "dinheiro",
+    "card": "cartão",
+    "stripe": "cartão",
+}
+REOPEN_OPENERS = (
+    "Oi, {name}! Que bom te ver de novo.",
+    "Olá, {name}! Bom te ver por aqui outra vez.",
+    "Oi, {name}! Que bom que você voltou.",
+)
+REOPEN_WISHES = (
+    "Espero que desta vez você aproveite nossa deliciosa comida.",
+    "Tomara que hoje você curta bastante nossa comida.",
+    "Desta vez quero te ver aproveitando bem nossa comida.",
+)
+
+
+def _order_items(conn: sqlite3.Connection, order_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT name_snapshot, qty FROM order_items
+           WHERE order_id = ? ORDER BY created_at""",
+        (order_id,),
+    ).fetchall()
+    return [{"nome": row["name_snapshot"], "qtd": row["qty"]} for row in rows]
+
+
+def _customer_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]:
+    rows = conn.execute(
+        """SELECT id, status, payment_method, created_at FROM orders
+           WHERE customer_id = ? ORDER BY created_at DESC LIMIT 8""",
+        (customer_id,),
+    ).fetchall()
+    latest = rows[0] if rows else None
+    cancelled = latest if latest and latest["status"] in ("canceled", "refunded") else None
+    methods = payment_methods.methods_for_customer(conn, customer_id)
+    return {
+        "pedidos_anteriores": len(rows),
+        "ultimo_pedido": (
+            {
+                "status": latest["status"],
+                "itens": _order_items(conn, latest["id"]),
+            }
+            if latest
+            else None
+        ),
+        "ultimo_pedido_cancelado": (
+            {"itens": _order_items(conn, cancelled["id"])} if cancelled else None
+        ),
+        "formas_pagamento": [
+            {
+                "forma": METHOD_LABELS.get(row["method"], row["method"]),
+                "usos": row["times_used"],
+            }
+            for row in methods[:3]
+        ],
+    }
+
+
+def _reopening_reply(conn: sqlite3.Connection, customer: dict[str, Any]) -> str:
+    name = str(customer.get("name") or "").split()[0] or "tudo bem"
+    context = _customer_context(conn, customer["id"])
+    cancelled = context.get("ultimo_pedido_cancelado") or {}
+    items = cancelled.get("itens") or []
+    seed = zlib.crc32(
+        f"{customer.get('id') or ''}:{time.strftime('%Y%m%d')}".encode()
+    )
+    opener = REOPEN_OPENERS[seed % len(REOPEN_OPENERS)].format(name=name)
+    wish = REOPEN_WISHES[(seed // 7) % len(REOPEN_WISHES)]
+    parts = [opener, wish]
+    if items:
+        item = str(items[0].get("nome") or "").strip()
+        if item:
+            parts.append(f"A {item} continua no cardápio.")
+    parts.append("O que você quer pedir hoje?")
+    return " ".join(parts)
+
+
 def _llm_reply(
     conn: sqlite3.Connection,
     thread_id: str,
     customer: dict[str, Any],
+    *,
+    reopening: bool = False,
 ) -> str | None:
     if not ai_settings.ready(conn):
         return None
@@ -349,6 +431,8 @@ def _llm_reply(
         order=order,
         request_reference=kitchen_settings.get_request_reference(conn),
         request_access=kitchen_settings.get_request_access(conn),
+        customer_context=_customer_context(conn, customer["id"]),
+        reopening=reopening,
     )
     if not result.get("should_reply"):
         return None
@@ -368,6 +452,7 @@ def generate(
     text: str,
     *,
     mode: str,
+    reopening: bool = False,
 ) -> tuple[str | None, str]:
     customer = _customer(conn, thread_id)
     if customer is None:
@@ -379,13 +464,15 @@ def generate(
         return None, kind
     if kind == "cancellation":
         return heuristic_reply(conn, customer, text, kind), kind
-    if mode == "llm" and kind != "greeting":
+    if mode == "llm" and (kind != "greeting" or reopening):
         try:
-            body = _llm_reply(conn, thread_id, customer)
+            body = _llm_reply(conn, thread_id, customer, reopening=reopening)
         except Exception:  # noqa: BLE001
             body = None
         if body:
             return _ensure_order_question(body, kind), kind
+    if kind == "greeting" and reopening:
+        return _reopening_reply(conn, customer), kind
     return heuristic_reply(conn, customer, text, kind), kind
 
 
@@ -403,8 +490,15 @@ def _process(
         return None
     if contacts.get_kind(conn, customer["id"]) in ("supplier", "other"):
         return None
-    if flow.state(conn, thread_id) == "closed":
-        return None
+    kind = classify(text)["kind"]
+    flow_state = flow.state(conn, thread_id)
+    reopening = False
+    if flow_state == "closed":
+        if kind != "greeting":
+            return None
+        flow.clear(conn, thread_id)
+        flow_state = "normal"
+        reopening = True
     try:
         conn.execute(
             """INSERT INTO auto_reply_log
@@ -415,8 +509,6 @@ def _process(
     except sqlite3.IntegrityError:
         return None
 
-    kind = classify(text)["kind"]
-    flow_state = flow.state(conn, thread_id)
     reply = None
     if flow_state == "retention" and kind != "cancellation":
         decision = flow.classify_retention(text)
@@ -432,7 +524,9 @@ def _process(
                     "Claro! Me diga o que você quer pedir ou o que quer ajustar no pedido."
                 )
     if reply is None:
-        reply, kind = generate(conn, thread_id, text, mode=selected)
+        reply, kind = generate(
+            conn, thread_id, text, mode=selected, reopening=reopening
+        )
     if not reply:
         conn.execute(
             "UPDATE auto_reply_log SET kind = ?, status = 'skipped' WHERE message_id = ?",
