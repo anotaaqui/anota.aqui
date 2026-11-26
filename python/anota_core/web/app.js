@@ -735,6 +735,9 @@ function kitchenTiming(order) {
     delivery: deliveryStart && deliveryEnd && deliveryEnd > deliveryStart
       ? Math.round((deliveryEnd - deliveryStart) / 60_000)
       : null,
+    deliveryElapsed: deliveryStart && !deliveryEnd && order.status === "out_for_delivery"
+      ? minutesSince(deliveryStart)
+      : null,
   };
 }
 
@@ -764,16 +767,16 @@ function ticket(order, action, tolerance = 25) {
           <span class="qty">${item.qty}×</span>
           <span class="name">${esc(item.name)}</span>
           ${item.notes ? `<span class="ticket-note">${esc(item.notes)}</span>` : ""}
-          <span class="ticket-item-time">item há ${itemMinutes} min${timing.delivery != null ? ` · entrega ${timing.delivery} min` : ""}</span>
+          <span class="ticket-item-time">item há ${itemMinutes} min${timing.delivery != null ? ` · entrega ${timing.delivery} min` : timing.deliveryElapsed != null ? ` · em entrega ${timing.deliveryElapsed} min` : ""}</span>
         </div>`;
       }).join("")}
     </div>
     <div class="ticket-times">
       <span>Pedido ${kitchenClock(order.created_at)} · ${timing.total} min</span>
       ${timing.kitchen != null ? `<span>Cozinha ${timing.kitchen} min</span>` : ""}
-      ${timing.delivery != null ? `<span>Entrega ${timing.delivery} min</span>` : ""}
+      ${timing.delivery != null ? `<span>Entrega ${timing.delivery} min</span>` : timing.deliveryElapsed != null ? `<span>Em entrega ${timing.deliveryElapsed} min</span>` : ""}
     </div>
-    <details class="ticket-timeline">
+    <details class="ticket-timeline" open>
       <summary>Tempos dos eventos</summary>
       <div class="ticket-events">
         ${timing.events.length ? timing.events.map((event, index) => {
@@ -890,9 +893,9 @@ function indicators() {
   </div>
 
   <div class="grid three-even">
-    <div class="card"><span class="kpi-label">Faturamento no período</span><strong class="kpi-value">${money(k.orders.revenue_cents)}</strong><span class="kpi-sub">Ticket médio ${money(k.orders.average_ticket_cents)}</span></div>
-    <div class="card"><span class="kpi-label">Pedidos entregues</span><strong class="kpi-value">${count(k.orders.delivered)}</strong><span class="kpi-sub">${count(k.orders.canceled)} cancelado(s)</span></div>
-    <div class="card"><span class="kpi-label">Média de tempo total</span><strong class="kpi-value">${k.total_time.average_minutes} min</strong><span class="kpi-sub">Criação até entrega/retirada</span></div>
+    <div class="card kpi"><span class="kpi-label">Faturamento no período</span><strong class="kpi-value">${money(k.orders.revenue_cents)}</strong><span class="kpi-sub">Ticket médio ${money(k.orders.average_ticket_cents)}</span></div>
+    <div class="card kpi"><span class="kpi-label">Pedidos entregues</span><strong class="kpi-value">${count(k.orders.delivered)}</strong><span class="kpi-sub">${count(k.orders.canceled)} cancelado(s)</span></div>
+    <div class="card kpi"><span class="kpi-label">Média de tempo total</span><strong class="kpi-value">${k.total_time.average_minutes} min</strong><span class="kpi-sub">Criação até entrega/retirada</span></div>
   </div>`;
 }
 

@@ -1,2 +1,2 @@
 PRODUCT_NAME = "anota.aqui"
-PRODUCT_VERSION = "0.2.0.dev30"
+PRODUCT_VERSION = "0.2.0.dev31"

@@ -5,6 +5,15 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.31] - 2026-11-26
+
+### Ajustado
+- Cartão da cozinha mostra **Em entrega X min** enquanto a entrega está em andamento e a linha do tempo já abre expandida.
+- Cards de faturamento, entregues e média total usam o espaçamento padrão de KPI.
+
+### Verificação
+- 151 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.30] - 2026-11-26
 
 ### Adicionado
