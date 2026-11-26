@@ -305,6 +305,8 @@ def suggest_correction(
     total: str,
     previous_total: str = "",
     reason: str = "",
+    has_discount: bool = False,
+    discount: str = "",
     timeout: int = 30,
 ) -> str:
     context = {
@@ -314,6 +316,7 @@ def suggest_correction(
         "total_correto": total,
         "total_anterior": previous_total,
         "motivo": reason,
+        "desconto": discount if has_discount else "",
     }
     response = _post(
         settings.base_url,
@@ -343,6 +346,10 @@ def suggest_correction(
         raise AIError("o modelo não sugeriu correção")
     if total and total not in body:
         raise AIError("a correção não citou o total")
+    if not has_discount and "desconto" in body.lower():
+        raise AIError("a correção inventou desconto")
+    if delivery_fee and "taxa" not in body.lower():
+        raise AIError("a correção não citou a taxa de entrega")
     return body[:800]
 
 
@@ -382,7 +389,19 @@ def _strip_pix(body: str) -> str:
 def _strip_kitchen_claim(body: str) -> str:
     parts = re.split(r"(?<=[.!?])\s+|\n+", body)
     blocked = ("fila da cozinha", "na cozinha", "para a cozinha", "foi para a cozinha")
-    kept = [part for part in parts if not any(token in part.lower() for token in blocked)]
+    allowed = ("entrar na cozinha", "entra na cozinha")
+    kept = [
+        part
+        for part in parts
+        if not any(token in part.lower() for token in blocked)
+        or any(token in part.lower() for token in allowed)
+    ]
+    return " ".join(kept).strip()
+
+
+def _strip_discount_claims(body: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", body)
+    kept = [part for part in parts if "desconto" not in part.lower()]
     return " ".join(kept).strip()
 
 
@@ -556,6 +575,17 @@ def suggest_reply(
 
     fee = str((order or {}).get("taxa_entrega") or "")
     total_value = str((order or {}).get("total") or "")
+    kitchen_statuses = (
+        "paid_confirmed",
+        "dispatched",
+        "in_production",
+        "ready",
+        "out_for_delivery",
+    )
+    if order and str((order or {}).get("status") or "") not in kitchen_statuses:
+        body = _strip_kitchen_claim(body)
+    if should_reply and (not order or not (order or {}).get("desconto_aplicado")):
+        body = _strip_discount_claims(body)
     if (
         should_reply
         and order

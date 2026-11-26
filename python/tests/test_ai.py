@@ -476,6 +476,76 @@ def test_sugestao_envia_restricao_para_llm(monkeypatch) -> None:
     conn.close()
 
 
+def test_resposta_sem_desconto_nao_fala_de_desconto(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": (
+                "Total: R$ 22,00.\n"
+                "Apliquei um desconto de R$ 5,00 para você."
+            ),
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "quanto ficou?"}],
+        order={
+            "status": "awaiting_payment",
+            "pagamento": "pending",
+            "total": "R$ 22,00",
+            "desconto_aplicado": None,
+            "forma_pagamento": "cash",
+        },
+    )
+    assert "desconto" not in result["body"].lower()
+    assert "R$ 22,00" in result["body"]
+
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": (
+                "Total: R$ 17,00. Seu pedido era R$ 22,00; "
+                "com o desconto de R$ 5,00 ficou R$ 17,00."
+            ),
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    kept = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "quanto ficou?"}],
+        order={
+            "status": "awaiting_payment",
+            "pagamento": "pending",
+            "total": "R$ 17,00",
+            "desconto_aplicado": "R$ 5,00",
+            "forma_pagamento": "cash",
+        },
+    )
+    assert "desconto" in kept["body"].lower()
+    conn.close()
+
+
 def test_sugestao_bloqueia_fornecedor(monkeypatch) -> None:
     content = json.dumps(
         {

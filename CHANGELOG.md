@@ -5,6 +5,18 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.57] - 2026-11-26
+
+### Corrigido
+- O assistente nunca menciona nem inventa desconto quando o pedido não tem desconto registrado.
+- Desconto só é aceito com registro manual do operador e motivo; sem isso, a rotina remove e recalcula.
+- A correção da LLM não pode citar desconto nem omitir a taxa de entrega.
+- O assistente não diz que o pedido está na cozinha enquanto ele está em rascunho ou aguardando endereço.
+- A mensagem de correção cita o total correto com itens + taxa de entrega.
+
+### Verificação
+- 209 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.56] - 2026-11-26
 
 ### Adicionado

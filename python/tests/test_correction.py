@@ -77,6 +77,41 @@ def test_corrige_e_avisa_com_taxa(monkeypatch) -> None:
     conn.close()
 
 
+def test_desconto_sem_motivo_nao_vale() -> None:
+    conn, order = setup()
+    conn.execute(
+        """INSERT INTO order_events
+           (id, order_id, from_status, to_status, actor, actor_ref, ts, meta_json)
+           VALUES ('ev_discount', ?, 'draft', 'draft', 'human', 'atendente:whatsapp', ?, ?)""",
+        (
+            order["id"],
+            int(time.time() * 1000),
+            '{"adjustment": "discount", "discount_cents": 1500, "reason": null}',
+        ),
+    )
+    info = correction.inspect_order(conn, order["id"])
+    assert "desconto sem confirmação do operador" in info["issues"]
+    assert info["discount_cents"] == 0
+
+
+def test_desconto_com_motivo_do_operador_e_preservado() -> None:
+    conn, order = setup()
+    conn.execute(
+        """INSERT INTO order_events
+           (id, order_id, from_status, to_status, actor, actor_ref, ts, meta_json)
+           VALUES ('ev_discount_ok', ?, 'draft', 'draft', 'human', 'operador', ?, ?)""",
+        (
+            order["id"],
+            int(time.time() * 1000),
+            '{"adjustment": "discount", "discount_cents": 1500, "reason": "cliente fiel"}',
+        ),
+    )
+    info = correction.inspect_order(conn, order["id"])
+    assert "desconto sem confirmação do operador" not in info["issues"]
+    assert info["discount_cents"] == 1500
+    assert info["total_cents"] == 700
+
+
 def test_correcao_tem_texto_de_desculpa_sem_llm() -> None:
     conn, order = setup()
     info = correction.inspect_order(conn, order["id"])

@@ -460,6 +460,11 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
             else None
         ),
         "desconto": cents_to_brl(order["discount_cents"]),
+        "desconto_aplicado": (
+            cents_to_brl(order["discount_cents"])
+            if order["discount_cents"]
+            else None
+        ),
         "endereco": address_for_order(conn, order["id"]),
         "entrega_pendente": bool(order.get("address_pending")),
         "fulfillment": order.get("fulfillment"),

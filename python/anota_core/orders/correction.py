@@ -39,7 +39,9 @@ def _has_operator_discount(conn: sqlite3.Connection, order_id: str) -> bool:
             meta = json.loads(row["meta_json"])
         except (TypeError, ValueError):
             continue
-        if meta.get("adjustment") == "discount":
+        if meta.get("adjustment") == "discount" and str(
+            meta.get("reason") or ""
+        ).strip():
             return True
     return False
 
@@ -120,6 +122,8 @@ def correction_message(info: dict[str, Any], conn: sqlite3.Connection | None = N
                 total=total,
                 previous_total=previous,
                 reason="; ".join(info["issues"]),
+                has_discount=info["discount_cents"] > 0,
+                discount=cents_to_brl(info["discount_cents"]),
             )
         except Exception:  # noqa: BLE001
             pass
