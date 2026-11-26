@@ -5,6 +5,17 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.42] - 2026-11-26
+
+### Corrigido
+- Saudação recebe uma pergunta curta sobre o pedido, sem despejar o cardápio resumido.
+- Respostas de cardápio usam no máximo 2 categorias e 4 itens e terminam perguntando o que o cliente quer pedir.
+- A LLM responde apenas à última mensagem e não confirma endereço quando não existe pedido em aberto.
+- Contexto antigo de endereço não contamina a saudação.
+
+### Verificação
+- 171 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.41] - 2026-11-26
 
 ### Adicionado

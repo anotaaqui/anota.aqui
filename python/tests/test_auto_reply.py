@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 
+from anota_core.ai import settings as ai_settings
 from anota_core.customers import payment_methods
 from anota_core.db import make_test_db, migrate, open_db
 from anota_core.orders.repo import create_order
@@ -174,6 +175,52 @@ def test_envia_aviso_de_status_da_fila(monkeypatch) -> None:
         pass
 
 
+def test_saudacao_pergunta_o_pedido(monkeypatch) -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    monkeypatch.setattr(
+        auto_reply,
+        "_llm_reply",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("LLM não deveria rodar")),
+    )
+    body, kind = auto_reply.generate(conn, "thr_auto", "boa tarde", mode="llm")
+    assert kind == "greeting"
+    assert body == "Olá, Joao! O que você quer pedir hoje?"
+    conn.close()
+
+
+def test_cardapio_termina_perguntando_o_pedido(monkeypatch) -> None:
+    conn, customer = setup()
+    auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
+    monkeypatch.setattr(
+        auto_reply,
+        "_llm_reply",
+        lambda *args, **kwargs: "Temos Frango à Milanesa R$ 24,00 e Coca-Cola R$ 6,90.",
+    )
+    body, kind = auto_reply.generate(
+        conn, "thr_auto", "o que tem para almoçar?", mode="llm"
+    )
+    assert kind == "order"
+    assert body.endswith("O que você quer pedir?")
+    conn.close()
+
+
+def test_sem_pedido_nao_confirma_endereco(monkeypatch) -> None:
+    conn, customer = setup()
+    ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    monkeypatch.setattr(
+        auto_reply.ai_deepseek,
+        "suggest_reply",
+        lambda *args, **kwargs: {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Anotei seu endereço. É para subir?",
+        },
+    )
+    assert auto_reply._llm_reply(conn, "thr_auto", customer) is None
+    conn.close()
+
+
 def test_modo_llm_usa_resposta_do_modelo(monkeypatch) -> None:
     conn, customer = setup()
     auto_settings.set_auto_reply(conn, enabled=True, mode="llm")
@@ -188,5 +235,5 @@ def test_modo_llm_usa_resposta_do_modelo(monkeypatch) -> None:
     )
     result = auto_reply._process(conn, "thr_auto", "msg_llm", "quero pedir")
     assert result is not None
-    assert captured == ["Resposta do modelo"]
+    assert captured and captured[0].startswith("Resposta do modelo")
     conn.close()

@@ -212,7 +212,7 @@ def heuristic_reply(
     name = str(customer.get("name") or "").split()[0] or "tudo bem"
     order = _open_order(conn, customer["id"])
     if kind == "greeting":
-        return f"Olá, {name}! Você quer ver o cardápio ou fazer um pedido?"
+        return f"Olá, {name}! O que você quer pedir hoje?"
     if kind == "payment":
         return _payment_text(conn, customer["id"])
     if kind == "complaint":
@@ -273,6 +273,16 @@ def _order_context(conn: sqlite3.Connection, customer_id: str) -> dict[str, Any]
     }
 
 
+def _ensure_order_question(body: str, kind: str) -> str:
+    text = (body or "").strip()
+    if not text or kind not in ("order", "question", "greeting"):
+        return text
+    lowered = text.lower()
+    if "pedir" in lowered or "pedido" in lowered:
+        return text
+    return f"{text}\nO que você quer pedir?"
+
+
 def _llm_reply(
     conn: sqlite3.Connection,
     thread_id: str,
@@ -290,6 +300,7 @@ def _llm_reply(
         (thread_id,),
     ).fetchall()
     payment = payment_snapshot(conn)
+    order = _order_context(conn, customer["id"])
     result = ai_deepseek.suggest_reply(
         settings,
         key,
@@ -298,7 +309,7 @@ def _llm_reply(
         menu=menu_context(conn),
         payment_mode=payment["mode"],
         pix_key=payment["pix_key"],
-        order=_order_context(conn, customer["id"]),
+        order=order,
         request_reference=kitchen_settings.get_request_reference(conn),
         request_access=kitchen_settings.get_request_access(conn),
     )
@@ -307,6 +318,10 @@ def _llm_reply(
     if result.get("contact_kind") in ("supplier", "other"):
         return None
     body = str(result.get("body") or "").strip()
+    if order is None and any(
+        token in body.lower() for token in ("endereço", "endereco", "anotei seu endereço")
+    ):
+        return None
     return body or None
 
 
@@ -323,13 +338,13 @@ def generate(
     kind = classify(text)["kind"]
     if kind == "other":
         return None, kind
-    if mode == "llm":
+    if mode == "llm" and kind != "greeting":
         try:
             body = _llm_reply(conn, thread_id, customer)
         except Exception:  # noqa: BLE001
             body = None
         if body:
-            return body, kind
+            return _ensure_order_question(body, kind), kind
     return heuristic_reply(conn, customer, text, kind), kind
 
 
