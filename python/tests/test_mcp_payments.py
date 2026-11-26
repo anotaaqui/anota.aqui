@@ -2,7 +2,11 @@ from anota_core.db import make_test_db
 from anota_core.mcp.server import handle_request
 from anota_core.orders.repo import create_order, get_order, transition_order
 from anota_core.outbox.repo import ensure_customer
-from anota_core.payments.settings import configure_mercadopago, set_policy
+from anota_core.payments.settings import (
+    configure_mercadopago,
+    set_manual_confirmation,
+    set_policy,
+)
 
 
 def rpc(conn, method, params=None, request_id=1):
@@ -64,7 +68,7 @@ def test_declaracao_via_mcp_confirma_pedido():
         {"order_id": order["id"], "declared_by": "admin", "declaration": "Recebi o comprovante."},
     )
     assert is_error is False, text
-    assert get_order(conn, order["id"])["status"] == "paid_confirmed"
+    assert get_order(conn, order["id"])["status"] == "in_production"
     conn.close()
 
 
@@ -73,6 +77,7 @@ def test_mp_recusa_declaracao_no_mcp():
     order = setup_order(conn)
     configure_mercadopago(conn, access_token="TEST-1234567890")
     set_policy(conn, mode="mercadopago")
+    set_manual_confirmation(conn, False)
 
     response = rpc(
         conn,

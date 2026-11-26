@@ -429,4 +429,9 @@ def import_menu(conn: sqlite3.Connection, payload: dict[str, Any], mode: str = "
             )
             stats["items_created"] += 1
 
+    conn.execute(
+        """INSERT INTO settings (key, value, updated_at) VALUES ('store.name', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+        (name, now),
+    )
     return stats

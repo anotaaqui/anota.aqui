@@ -42,7 +42,7 @@ def items_by_ids(conn: sqlite3.Connection, item_ids: list[str]) -> list[dict[str
     placeholders = ",".join("?" for _ in ids)
     rows = conn.execute(
         f"""SELECT i.id, i.name, i.price_cents, i.description, i.image_url,
-                   i.active, i.station_id, c.name AS category
+                   i.image_path, i.active, i.station_id, c.name AS category
             FROM items i JOIN categories c ON c.id = i.category_id
             WHERE i.id IN ({placeholders})""",
         ids,

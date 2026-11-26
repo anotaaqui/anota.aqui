@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from typing import Any
@@ -160,8 +161,22 @@ Quando o assunto for cardápio, itens, preços ou opções:
 - não invente item, preço, descrição, adicional ou disponibilidade.
 
 Para outros assuntos, escreva uma resposta curta e deixe "items" vazio.
+Regras de pagamento:
+- O JSON informa "modo_pagamento", "chave_pix" e "formas_pagamento".
+- O cliente pode pagar por Pix ou em dinheiro/cartão ao entregador.
+- Se ele escolher pagar ao entregador, diga que o pedido entra em preparo e o
+  pagamento é feito na entrega; NUNCA peça comprovante nesse caso.
+- Se o atendente já ofereceu pagar ao entregador e o cliente confirmou
+  ("tudo bem", "pode ser", "ok"), responda confirmando que o pedido entrou em
+  preparo.
+- No modo "mercadopago" com Pix, informe a chave Pix exata e diga que a
+  confirmação é automática; não peça comprovante.
+- No modo "manual", pode pedir o comprovante ou a confirmação do responsável.
+- Nunca confirme o pagamento antes de o sistema confirmar.
 Regras gerais:
 - no máximo 8 linhas curtas, sem parede de texto;
+- não cite número do pedido na mensagem ao cliente;
+- não estime tempo; se precisar falar de prazo, use "chega rapidinho";
 - não confirme pagamento; no máximo peça o comprovante;
 - não use emojis, markdown fora do WhatsApp, aspas, assinatura ou "como IA".
 - Se faltar informação, faça uma pergunta objetiva.
@@ -178,6 +193,18 @@ Responda SOMENTE JSON válido:
 """
 
 
+def _payment_related(messages: list[dict[str, Any]], body: str) -> bool:
+    words = ("pix", "pagamento", "paguei", "comprovante", "chave", "transferi", "pagar")
+    text = " ".join([body] + [str(message.get("body") or "") for message in messages[-4:]]).lower()
+    return any(word in text for word in words)
+
+
+def _strip_receipt(body: str) -> str:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", body)
+    kept = [part for part in parts if "comprovante" not in part.lower()]
+    return " ".join(kept).strip()
+
+
 def suggest_reply(
     settings: AISettings,
     api_key: str,
@@ -185,6 +212,8 @@ def suggest_reply(
     contact_name: str,
     messages: list[dict[str, Any]],
     menu: list[dict[str, Any]] | None = None,
+    payment_mode: str = "manual",
+    pix_key: str = "",
     timeout: int = 45,
 ) -> dict[str, Any]:
     transcript = []
@@ -199,6 +228,13 @@ def suggest_reply(
         "contato": contact_name or "cliente",
         "conversa": "\n".join(transcript),
         "cardapio": menu or [],
+        "modo_pagamento": payment_mode,
+        "chave_pix": pix_key,
+        "formas_pagamento": {
+            "pix": pix_key,
+            "pix_automatico": payment_mode == "mercadopago",
+            "dinheiro_ou_cartao_ao_entregador": True,
+        },
     }
 
     response = _post(
@@ -247,6 +283,41 @@ def suggest_reply(
 
     if contact_kind not in {"customer", "supplier", "other"}:
         contact_kind = ""
+
+    if should_reply and _payment_related(messages, body):
+        conversation = " ".join(
+            [body] + [str(message.get("body") or "") for message in messages[-5:]]
+        ).lower()
+        delivery = any(
+            word in conversation
+            for word in ("entregador", "na entrega", "dinheiro", "cartao", "cartão")
+        )
+        pix = "pix" in conversation
+        if delivery and not pix:
+            body = _strip_receipt(body)
+            if "entregador" not in body.lower():
+                body = f"{body}\nO pagamento pode ser feito em dinheiro ou cartão direto ao entregador.".strip()
+            if "preparo" not in body.lower() and "chega" not in body.lower():
+                body = f"{body}\nO pedido já entra em preparo; chega rapidinho.".strip()
+            if not body:
+                body = (
+                    "Pode pagar em dinheiro ou cartão direto ao entregador. "
+                    "O pedido já entra em preparo; chega rapidinho."
+                )
+        elif payment_mode == "mercadopago" and pix:
+            body = _strip_receipt(body)
+            if pix_key and pix_key not in body:
+                body = f"{body}\n\n*Pix:* {pix_key}".strip()
+            if not any(token in body.lower() for token in ("automátic", "automatic", "confirm")):
+                body = f"{body}\nA confirmação é automática; eu te aviso assim que o pagamento cair.".strip()
+            if not body:
+                body = (
+                    f"*Pix:* {pix_key}\n"
+                    "A confirmação é automática; eu te aviso assim que o pagamento cair."
+                )
+            if delivery and "entregador" not in body.lower():
+                body = f"{body}\nTambém pode pagar em dinheiro ou cartão ao entregador.".strip()
+        body = body[:1200]
 
     return {
         "body": body[:1200] if should_reply else "",

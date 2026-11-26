@@ -21,17 +21,22 @@ from ..alerts import clear as clear_alerts
 from ..alerts import list_recent as list_alerts
 from ..alerts import mark_all_read, mark_read, remove as remove_alert, unread_count
 from ..ai import deepseek as ai_deepseek
+from ..ai import menu as ai_menu
 from ..ai import settings as ai_settings
 from ..ai import worker as ai_worker
 from ..ai.settings import AIError
+from ..catalog import assistant as menu_assistant
 from ..catalog import kicardapio
+from ..catalog.assistant import MenuAssistantError
 from ..catalog.kicardapio import CatalogImportError
 from ..db import migrate, open_db, transaction
 from ..whatsapp import bidi as whatsapp_bidi
 from ..whatsapp import composer as whatsapp_composer
 from ..whatsapp import contacts as whatsapp_contacts
 from ..whatsapp import inbound as whatsapp_inbound
+from ..whatsapp import menu_card as whatsapp_menu_card
 from ..whatsapp.composer import ComposerError
+from ..whatsapp.menu_card import MenuCardError
 from ..expenses import csv_import as expense_import
 from ..expenses import repo as expenses
 from ..expenses.classify import ExpenseError
@@ -40,7 +45,10 @@ from ..ids import uuid7
 from ..money import cents_to_brl
 from ..notifications import notify_transition, public_base
 from ..orders import ai as orders_ai
+from ..orders import payment_intent as order_payment_intent
+from ..orders import refunds as order_refunds
 from ..orders.ai import OrderAIError
+from ..orders.refunds import RefundError
 from ..orders.repo import confirm_payment, create_order, get_order, transition_order
 from ..outbox import repo as outbox
 from ..paths import ensure_parent, resolve_db_path
@@ -52,6 +60,9 @@ from ..payments.settings import (
     configure_mercadopago,
     get_policy,
     get_mercadopago_token,
+    manual_confirmation_available,
+    set_manual_confirmation,
+    set_pix_key,
     set_pix_modal,
     set_policy,
     snapshot,
@@ -148,9 +159,10 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
             "absolute": f"{base}/track/{token}" if base and token else None,
         }
         actions = []
+        manual_available = manual_confirmation_available(conn)
         for target in next_statuses(row["status"]):
             if target == "paid_confirmed":
-                if mode == "manual":
+                if manual_available:
                     actions.append({"kind": "confirm", "to": target})
                 continue
             actions.append({"kind": "transition", "to": target})
@@ -171,6 +183,7 @@ def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
                 "delivery_fee_cents": row["delivery_fee_cents"],
                 "discount_cents": row["discount_cents"],
                 "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
                 "items": items,
                 "events": events,
                 "actions": actions,
@@ -383,7 +396,7 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         "mp": mp_panel.stats(conn, days=30),
         "whatsapp": whatsapp_inbound.overview(conn),
         "ai": ai_settings.snapshot(conn),
-        "features": {"order_detect": True},
+        "features": {"order_detect": True, "menu_assistant": True},
         "expenses": {
             "month_count": expense_window["n"],
             "month_cents": expense_window["total"],
@@ -645,6 +658,8 @@ def purge_demo(conn: sqlite3.Connection) -> dict[str, Any]:
 def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[str, Any]:
     if target == "paid_confirmed":
         raise ValueError("confirme o pagamento pela ação de pagamento")
+    if target in ("canceled", "refunded"):
+        raise ValueError("use a ação de cancelamento ou estorno")
     order = transition_order(conn, order_id, target, actor="human")  # type: ignore[arg-type]
     notice = notify_transition(conn, order_id, target)
     return {"ok": True, "status": order["status"], "notice": bool(notice)}
@@ -653,7 +668,14 @@ def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[st
 def _confirm(conn: sqlite3.Connection, order_id: str, body: dict[str, Any]) -> dict[str, Any]:
     declared_by = str(body.get("declared_by") or "admin")
     declaration = str(body.get("declaration") or "Pagamento confirmado pelo administrador.")
-    order = payments.declare_paid(conn, order_id, declared_by=declared_by, declaration=declaration)
+    method = str(body.get("method") or "pix_static")
+    order = payments.declare_paid(
+        conn,
+        order_id,
+        declared_by=declared_by,
+        declaration=declaration,
+        method=method,
+    )
     return {"ok": True, "status": order["status"]}
 
 
@@ -693,7 +715,17 @@ def _set_policy(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any
         allow_admin_declaration=None if allow is None else bool(allow),
         admin_ids=list(admins) if isinstance(admins, list) else None,
     )
-    return {"ok": True, "mode": policy.mode, "allow_admin_declaration": policy.allow_admin_declaration}
+    if "pix_key" in body:
+        set_pix_key(conn, str(body.get("pix_key") or ""))
+    if "manual_confirmation" in body:
+        set_manual_confirmation(conn, bool(body.get("manual_confirmation")))
+    return {
+        "ok": True,
+        "mode": policy.mode,
+        "allow_admin_declaration": policy.allow_admin_declaration,
+        "pix_key": snapshot(conn)["pix_key"],
+        "manual_confirmation": snapshot(conn)["manual_confirmation"],
+    }
 
 
 def _set_mp(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
@@ -939,7 +971,45 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _image(self, name: str) -> None:
+        if not re.fullmatch(r"card-[a-f0-9]{8,32}\.png", name):
+            self._json(404, {"error": "imagem inválida"})
+            return
+        path = whatsapp_menu_card.CARDS / name
+        if not path.exists():
+            self._json(404, {"error": "imagem não encontrada"})
+            return
+        body = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _menu_image(self, name: str) -> None:
+        if not re.fullmatch(r"[a-f0-9]{32}\.png", name):
+            self._json(404, {"error": "imagem inválida"})
+            return
+        path = menu_assistant.IMAGES / name
+        if not path.exists():
+            self._json(404, {"error": "imagem não encontrada"})
+            return
+        body = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self) -> None:  # noqa: N802
+        if self.path.startswith("/api/menu/image/"):
+            self._menu_image(self.path.rsplit("/", 1)[-1])
+            return
+        if self.path.startswith("/api/whatsapp/menu-card/"):
+            self._image(self.path.rsplit("/", 1)[-1])
+            return
         if self.path in ("/", "/index.html"):
             self._file("index.html", "text/html; charset=utf-8")
             return
@@ -1100,6 +1170,45 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/expenses/import":
                 self._json(200, _import_expenses(conn, body))
                 return
+            if path == "/api/menu/assistant":
+                if not ai_settings.ready(conn):
+                    raise AIError("ative o LLM em Ajustes para usar o assistente de cardápio")
+                settings = ai_settings.get(conn)
+                key = ai_settings.get_key(conn)
+                catalog = [
+                    {"category": category["name"], "items": [item["name"] for item in category["items"]]}
+                    for category in _catalog(conn)
+                ]
+                result = ai_menu.extract(
+                    settings,
+                    key,
+                    messages=body.get("messages") or [],
+                    text=str(body.get("text") or ""),
+                    catalog=catalog,
+                    image_urls=body.get("image_urls") or [],
+                )
+                validated = menu_assistant.validate(conn, result["operations"])
+                self._json(
+                    200,
+                    {
+                        "ok": True,
+                        "reply": result["reply"],
+                        "operations": validated["operations"],
+                        "missing": result["missing"] + validated["missing"],
+                    },
+                )
+                return
+            if path == "/api/menu/assistant/commit":
+                result = menu_assistant.commit(conn, body.get("operations") or [])
+                self._json(200, {"ok": True, "result": result, "catalog": _catalog(conn)})
+                return
+            if path == "/api/menu/upload":
+                result = menu_assistant.save_image(
+                    str(body.get("data") or ""),
+                    str(body.get("filename") or "imagem"),
+                )
+                self._json(200, {"ok": True, **result})
+                return
             if path == "/api/catalog/preview":
                 payload = kicardapio.fetch_menu(str(body.get("url") or ""))
                 self._json(200, {"ok": True, "preview": kicardapio.preview(payload)})
@@ -1112,7 +1221,22 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/whatsapp/ingest":
                 with transaction(conn):
                     result = whatsapp_inbound.ingest(conn, body)
-                self._json(200, {"ok": True, **result})
+                moved = None
+                if result.get("thread"):
+                    texts = [
+                        str(message.get("body") or "")
+                        for message in body.get("messages", [])
+                        if message.get("direction") != "out"
+                    ]
+                    outbound = [
+                        str(message.get("body") or "")
+                        for message in body.get("messages", [])
+                        if message.get("direction") == "out"
+                    ]
+                    moved = order_payment_intent.apply(
+                        conn, result["thread"]["id"], texts, outbound
+                    )
+                self._json(200, {"ok": True, **result, "payment_intent": moved})
                 return
             if path == "/api/whatsapp/kind":
                 thread_id = str(body.get("thread_id") or "").strip()
@@ -1152,12 +1276,15 @@ class Handler(BaseHTTPRequestHandler):
                 ).fetchall()
                 settings = ai_settings.get(conn)
                 key = ai_settings.get_key(conn)
+                payment = snapshot(conn)
                 result = ai_deepseek.suggest_reply(
                     settings,
                     key,
                     contact_name=customer["name"],
                     messages=[dict(row) for row in reversed(rows)],
                     menu=_menu_context(conn),
+                    payment_mode=payment["mode"],
+                    pix_key=payment["pix_key"],
                 )
                 items = _resolve_items(conn, result.get("items") or [])
                 self._json(
@@ -1209,6 +1336,30 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self._json(200, {"ok": True, **result})
                 return
+            if path == "/api/whatsapp/menu-card":
+                item_ids = [str(item) for item in (body.get("item_ids") or []) if str(item).strip()]
+                card = whatsapp_menu_card.generate(conn, item_ids)
+                self._json(200, {"ok": True, **card})
+                return
+            if path == "/api/whatsapp/menu-card/paste":
+                thread_id = str(body.get("thread_id") or "").strip()
+                item_ids = [str(item) for item in (body.get("item_ids") or []) if str(item).strip()]
+                customer = conn.execute(
+                    """SELECT c.name, c.phone_e164 FROM whatsapp_threads t
+                       JOIN customers c ON c.id = t.customer_id
+                       WHERE t.id = ?""",
+                    (thread_id,),
+                ).fetchone()
+                if customer is None:
+                    raise ValueError("conversa não encontrada")
+                card = whatsapp_menu_card.generate(conn, item_ids)
+                result = whatsapp_composer.paste_image(
+                    card["path"],
+                    phone=customer["phone_e164"],
+                    expected_name=customer["name"],
+                )
+                self._json(200, {"ok": True, "image": card, **result})
+                return
             if path == "/api/whatsapp/order/detect":
                 thread_id = str(body.get("thread_id") or "").strip()
                 result = orders_ai.detect(conn, thread_id)
@@ -1227,6 +1378,10 @@ class Handler(BaseHTTPRequestHandler):
                     base_url=body.get("base_url"),
                     api_key=(str(body.get("api_key") or "").strip() or None),
                 )
+                self._json(200, {"ok": True, "ai": ai_settings.snapshot(conn)})
+                return
+            if path == "/api/ai/clear":
+                ai_settings.clear_key(conn)
                 self._json(200, {"ok": True, "ai": ai_settings.snapshot(conn)})
                 return
             if path == "/api/ai/test":
@@ -1286,13 +1441,29 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
-            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge)", path)
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|cancel|refund)", path)
             if match:
                 order_id, action = match.groups()
                 if action == "transition":
                     self._json(200, _transition(conn, order_id, str(body.get("to") or "")))
                 elif action == "confirm":
                     self._json(200, _confirm(conn, order_id, body))
+                elif action == "cancel":
+                    result = order_refunds.cancel_order(
+                        conn,
+                        order_id,
+                        reason=str(body.get("reason") or ""),
+                        notify=bool(body.get("notify", True)),
+                    )
+                    self._json(200, {"ok": True, **result})
+                elif action == "refund":
+                    result = order_refunds.refund_order(
+                        conn,
+                        order_id,
+                        reason=str(body.get("reason") or ""),
+                        notify=bool(body.get("notify", True)),
+                    )
+                    self._json(200, {"ok": True, **result})
                 else:
                     self._json(200, _charge(conn, order_id))
                 return
@@ -1321,7 +1492,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         except DemoError as error:
             self._json(409, {"error": str(error)})
-        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError, AIError, ComposerError, OrderAIError) as error:
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError, MercadoPagoError, ExpenseError, CatalogImportError, AIError, ComposerError, OrderAIError, MenuCardError, RefundError, MenuAssistantError) as error:
             self._json(400, {"error": str(error)})
         except Exception as error:  # noqa: BLE001
             self._json(500, {"error": f"{type(error).__name__}: {error}"})

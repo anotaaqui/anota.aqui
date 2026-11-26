@@ -1,0 +1,114 @@
+import time
+
+from anota_core.db import make_test_db
+from anota_core.orders import payment_intent
+from anota_core.orders.repo import create_order, get_order, transition_order
+
+
+def setup(conn):
+    now = int(time.time() * 1000)
+    conn.execute(
+        "INSERT INTO customers (id, name, phone_e164, marketing_opt_in, created_at, updated_at) VALUES (?,?,?,?,?,?)",
+        ("cus_pay", "Cliente", "+5521980312450", 0, now, now),
+    )
+    conn.execute(
+        """INSERT INTO whatsapp_threads
+           (id, customer_id, phone_e164, last_seen_at, created_at, updated_at)
+           VALUES (?,?,?,?,?,?)""",
+        ("thr_pay", "cus_pay", "+5521980312450", now, now, now),
+    )
+    order = create_order(
+        conn,
+        customer_id="cus_pay",
+        channel="whatsapp",
+        items=[{"name": "Marmita", "unit_price_cents": 2200, "qty": 1}],
+    )
+    conn.commit()
+    return order
+
+
+def test_intencao_de_pagamento_move_rascunho_para_aguardando() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    moved = payment_intent.apply(conn, "thr_pay", ["vou pagar no pix"])
+    assert moved is not None
+    assert moved["moved"] is True
+    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    conn.close()
+
+
+def test_intencao_de_pagamento_move_orcado_para_aguardando() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    transition_order(conn, order["id"], "quoted")
+    moved = payment_intent.apply(conn, "thr_pay", ["qual a chave pix?"])
+    assert moved is not None
+    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    conn.close()
+
+
+def test_intencao_ja_aguardando_e_idempotente() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    transition_order(conn, order["id"], "quoted")
+    transition_order(conn, order["id"], "awaiting_payment")
+    moved = payment_intent.apply(conn, "thr_pay", ["vou pagar"])
+    assert moved is not None
+    assert moved["moved"] is False
+    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    conn.close()
+
+
+def test_entregador_com_tudo_bem_inicia_producao() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    moved = payment_intent.apply(
+        conn,
+        "thr_pay",
+        ["tudo bem"],
+        ["pode pagar ao entregador"],
+    )
+    assert moved is not None
+    assert moved["started"] is True
+    updated = get_order(conn, order["id"])
+    assert updated["status"] == "in_production"
+    assert updated["payment_method"] == "cash"
+    assert updated["payment_status"] == "confirmed"
+    conn.close()
+
+
+def test_entregador_sem_confirmacao_nao_inicia() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    moved = payment_intent.apply(
+        conn,
+        "thr_pay",
+        ["quanto custa?"],
+        ["pode pagar ao entregador"],
+    )
+    assert moved == {"delivery_pending": True}
+    assert get_order(conn, order["id"])["status"] == "draft"
+    conn.close()
+
+
+def test_pix_escolhido_depois_da_oferta_de_entregador_nao_inicia_entrega() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    moved = payment_intent.apply(
+        conn,
+        "thr_pay",
+        ["vou pagar no pix"],
+        ["pode pagar ao entregador"],
+    )
+    assert moved is not None
+    assert moved["status"] == "awaiting_payment"
+    assert get_order(conn, order["id"])["status"] == "awaiting_payment"
+    conn.close()
+
+
+def test_conversa_comum_nao_move_pedido() -> None:
+    conn = make_test_db()
+    order = setup(conn)
+    assert payment_intent.apply(conn, "thr_pay", ["bom dia, tudo bem?"]) is None
+    assert get_order(conn, order["id"])["status"] == "draft"
+    conn.close()

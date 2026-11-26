@@ -63,6 +63,7 @@ def test_commit_calcula_preco_e_preserva_observacoes() -> None:
         },
     )
     order = conn.execute("SELECT * FROM orders WHERE id = ?", (result["order_id"],)).fetchone()
+    assert order["status"] == "awaiting_payment"
     assert order["subtotal_cents"] == 7200
     assert order["discount_cents"] == 400
     assert order["total_cents"] == 6800

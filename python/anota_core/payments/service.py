@@ -9,13 +9,15 @@ from typing import Any
 from ..fsm import OrderTransitionError
 from ..ids import uuid7
 from ..notifications import notify_transition
-from ..orders.repo import confirm_payment, get_order, sha256_text
+from ..orders.repo import confirm_payment, get_order, sha256_text, transition_order
 from .mercadopago import MercadoPagoClient
 from .settings import (
     PaymentPolicyError,
+    get_manual_confirmation,
     get_mercadopago_token,
     get_policy,
     is_admin,
+    manual_confirmation_available,
 )
 
 
@@ -60,7 +62,7 @@ def get_status(conn: sqlite3.Connection, order_id: str) -> dict[str, Any]:
         "order_status": order["status"],
         "payment_status": order["payment_status"],
         "mode": policy.mode,
-        "declaration_allowed": policy.mode == "manual" and policy.allow_admin_declaration,
+        "declaration_allowed": manual_confirmation_available(conn),
         "charge": _charge_public(charge) if charge else None,
     }
 
@@ -234,15 +236,20 @@ def declare_paid(
     *,
     declared_by: str,
     declaration: str,
+    method: str = "pix_static",
     run_id: str | None = None,
 ) -> dict[str, Any]:
     policy = get_policy(conn)
-    if policy.mode != "manual":
-        raise PaymentPolicyError("declaração desabilitada: modo Mercado Pago ativo")
-    if not policy.allow_admin_declaration:
-        raise PaymentPolicyError("declaração desabilitada pelo administrador")
-    if not is_admin(conn, declared_by):
-        raise PaymentPolicyError(f"{declared_by!r} não está na lista de administradores")
+    if policy.mode == "manual":
+        if not policy.allow_admin_declaration:
+            raise PaymentPolicyError("declaração desabilitada pelo administrador")
+        if not is_admin(conn, declared_by):
+            raise PaymentPolicyError(f"{declared_by!r} não está na lista de administradores")
+    elif not get_manual_confirmation(conn):
+        raise PaymentPolicyError("confirmação manual desabilitada no Mercado Pago")
+
+    if method not in ("pix_static", "cash", "card"):
+        raise PaymentPolicyError(f"forma de pagamento inválida: {method}")
 
     text = (declaration or "").strip()
     if not text:
@@ -256,12 +263,15 @@ def declare_paid(
         conn,
         order_id,
         amount_cents=order["total_cents"],
-        method="pix_static",
+        method=method,
         actor="human",
         actor_ref=declared_by,
         source="admin_declaration",
         payload_hash=sha256_text(text),
         run_id=run_id,
     )
+    # Confirmação manual libera o pedido para produção na hora.
+    transition_order(conn, order_id, "dispatched", actor="human", actor_ref=declared_by)
+    order = transition_order(conn, order_id, "in_production", actor="human", actor_ref=declared_by)
     notify_transition(conn, order_id, "paid_confirmed")
     return order

@@ -30,6 +30,20 @@ def test_configuracao_cifrada_e_hint() -> None:
     conn.close()
 
 
+def test_remover_chave_desativa_llm() -> None:
+    conn = make_test_db()
+    ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    assert ai_settings.ready(conn) is True
+    cleared = ai_settings.clear_key(conn)
+    assert cleared.configured is False
+    assert cleared.enabled is False
+    assert ai_settings.ready(conn) is False
+    snapshot = ai_settings.snapshot(conn)
+    assert snapshot["hint"] is None
+    assert "sk-test" not in json.dumps(snapshot)
+    conn.close()
+
+
 def test_ativar_sem_chave_falha() -> None:
     conn = make_test_db()
     try:
@@ -174,6 +188,103 @@ def test_sugestao_aceita_texto_sem_json(monkeypatch) -> None:
     )
     assert result["body"] == "Pode me dizer o que você quer?"
     assert result["items"] == []
+    conn.close()
+
+
+def test_sugestao_entrega_nao_pede_comprovante(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Pode me enviar o comprovante?",
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[
+            {"direction": "out", "body": "Pode pagar ao entregador."},
+            {"direction": "in", "body": "Tudo bem"},
+        ],
+        payment_mode="mercadopago",
+        pix_key="21973653325",
+    )
+    body = result["body"].lower()
+    assert "comprovante" not in body
+    assert "entregador" in body
+    assert "preparo" in body or "chega" in body
+    assert "21973653325" not in body
+    conn.close()
+
+
+def test_sugestao_mp_envia_pix_e_nao_pede_comprovante(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Pode me enviar o comprovante do Pix?",
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "Fiz o pix"}],
+        payment_mode="mercadopago",
+        pix_key="21973653325",
+    )
+    body = result["body"]
+    assert "comprovante" not in body.lower()
+    assert "21973653325" in body
+    assert "automática" in body.lower()
+    conn.close()
+
+
+def test_sugestao_manual_mantem_pedido_de_comprovante(monkeypatch) -> None:
+    content = json.dumps(
+        {
+            "should_reply": True,
+            "contact_kind": "customer",
+            "body": "Pode me enviar o comprovante?",
+            "items": [],
+        },
+        ensure_ascii=False,
+    )
+    monkeypatch.setattr(
+        deepseek,
+        "_post",
+        lambda *args, **kwargs: {"choices": [{"message": {"content": content}}]},
+    )
+    conn = make_test_db()
+    settings = ai_settings.update(conn, enabled=True, api_key="sk-test-1234567890")
+    result = deepseek.suggest_reply(
+        settings,
+        "sk-test",
+        contact_name="Thalita",
+        messages=[{"direction": "in", "body": "Fiz o pix"}],
+        payment_mode="manual",
+        pix_key="21973653325",
+    )
+    assert "comprovante" in result["body"].lower()
     conn.close()
 
 

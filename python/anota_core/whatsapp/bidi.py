@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - ambiente sem a dependência
     websocket = None
 
 from ..db import open_db, transaction
+from ..orders import payment_intent
 from . import composer, inbound
 
 _ws_lock = threading.RLock()
@@ -272,6 +273,25 @@ def run_forever(db_path: str | Path) -> None:
                             if result.get("stored"):
                                 customer = (result.get("thread") or {}).get("customer") or "contato"
                                 print(f"[whatsapp] {result['stored']} mensagem(ns) de {customer}", flush=True)
+                            if result.get("thread"):
+                                texts = [
+                                    str(message.get("body") or "")
+                                    for message in payload.get("messages", [])
+                                    if message.get("direction") != "out"
+                                ]
+                                outbound = [
+                                    str(message.get("body") or "")
+                                    for message in payload.get("messages", [])
+                                    if message.get("direction") == "out"
+                                ]
+                                moved = payment_intent.apply(
+                                    conn, result["thread"]["id"], texts, outbound
+                                )
+                                if moved and moved.get("moved"):
+                                    print(
+                                        f"[whatsapp] pedido #{moved['number']} aguardando pagamento",
+                                        flush=True,
+                                    )
                         finally:
                             conn.close()
                 else:

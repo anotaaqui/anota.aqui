@@ -34,11 +34,11 @@ def test_pagamento_cria_aviso() -> None:
     conn.close()
 
 
-def test_saiu_para_entrega_cria_aviso_com_previsao() -> None:
+def test_saiu_para_entrega_cria_aviso_amigavel() -> None:
     conn, order = setup()
     payments.declare_paid(conn, order["id"], declared_by="admin", declaration="pago")
 
-    for step in ("dispatched", "in_production", "ready", "out_for_delivery"):
+    for step in ("ready", "out_for_delivery"):
         transition_order(conn, order["id"], step)
         notify_transition(conn, order["id"], step)
 
@@ -48,7 +48,10 @@ def test_saiu_para_entrega_cria_aviso_com_previsao() -> None:
     ).fetchone()
     assert item is not None
     assert "saiu para entrega" in item["body"]
-    assert "Previsão: 40 min" in item["body"]
+    assert "saiu para entrega" in item["body"]
+    assert "Chega rapidinho" in item["body"]
+    assert "Previsão" not in item["body"]
+    assert "Pedido #" not in item["body"]
 
     # idempotente
     notify_transition(conn, order["id"], "out_for_delivery")
@@ -65,7 +68,7 @@ def test_link_de_acompanhamento_no_aviso(monkeypatch) -> None:
     conn, order = setup()
     payments.declare_paid(conn, order["id"], declared_by="admin", declaration="pago")
 
-    for step in ("dispatched", "in_production", "ready", "out_for_delivery"):
+    for step in ("ready", "out_for_delivery"):
         transition_order(conn, order["id"], step)
         notify_transition(conn, order["id"], step)
 

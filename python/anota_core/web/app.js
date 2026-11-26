@@ -49,8 +49,8 @@ const STATUS = {
   draft: ["Rascunho", "muted"],
   quoted: ["Orçado", "info"],
   awaiting_payment: ["Aguardando pagamento", "warn"],
-  paid_confirmed: ["Pago", "ok"],
-  dispatched: ["Aceito", "info"],
+  paid_confirmed: ["Em andamento", "ok"],
+  dispatched: ["Em preparo", "info"],
   in_production: ["Em preparo", "warn"],
   ready: ["Pronto", "ok"],
   out_for_delivery: ["Saiu para entrega", "info"],
@@ -94,7 +94,7 @@ const MP = {
 const ACTION = {
   quoted: "Orçar",
   awaiting_payment: "Solicitar pagamento",
-  dispatched: "Aceitar",
+  dispatched: "Iniciar preparo",
   in_production: "Iniciar preparo",
   ready: "Marcar pronto",
   out_for_delivery: "Despachar",
@@ -102,6 +102,33 @@ const ACTION = {
   picked_up: "Marcar retirado",
   canceled: "Cancelar",
   refunded: "Estornar",
+};
+const KITCHEN_NEXT = {
+  paid_confirmed: {
+    to: "start-production",
+    label: "Iniciar preparo",
+    prompt: "Pagamento confirmado. A cozinha já iniciou o preparo?",
+  },
+  dispatched: {
+    to: "in_production",
+    label: "Iniciar preparo",
+    prompt: "Pedido em andamento. A cozinha já iniciou o preparo?",
+  },
+  in_production: {
+    to: "ready",
+    label: "Marcar pronto",
+    prompt: "O preparo terminou? Marque como pronto.",
+  },
+  ready: {
+    to: "out_for_delivery",
+    label: "Despachar",
+    prompt: "O pedido já saiu para entrega?",
+  },
+  out_for_delivery: {
+    to: "delivered",
+    label: "Marcar entregue",
+    prompt: "A entrega foi concluída?",
+  },
 };
 const FILTERS = [
   { id: "all", label: "Todos" },
@@ -201,6 +228,30 @@ function storedAutoReply() {
   }
 }
 
+function storedKitchenSound() {
+  try {
+    return localStorage.getItem("anota.kitchenSound") !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function storedKitchenMode() {
+  try {
+    return localStorage.getItem("anota.kitchenMode") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function storedMenuDelivery() {
+  try {
+    return localStorage.getItem("anota.menuDeliveryPay") !== "0";
+  } catch {
+    return true;
+  }
+}
+
 function storedContactKinds() {
   try {
     return JSON.parse(localStorage.getItem("anota.contactKinds") || "{}") || {};
@@ -226,6 +277,14 @@ const state = {
   waAutoSeen: {},
   waOrder: null,
   waOrderRequest: 0,
+  waCard: null,
+  kitchenReminded: {},
+  kitchenNodes: {},
+  kitchenSound: storedKitchenSound(),
+  kitchenMode: storedKitchenMode(),
+  kitchenKnown: null,
+  menuDeliveryPayment: storedMenuDelivery(),
+  menuAssistant: null,
   autoReply: storedAutoReply(),
   contactKinds: storedContactKinds(),
   selected: null,
@@ -284,6 +343,8 @@ async function load(first = false) {
     }
     render();
     maybeAutoSuggest();
+    maybeKitchenReminders();
+    maybeKitchenNewOrders();
   } catch (error) {
     state.error = String(error.message || error);
     render();
@@ -297,6 +358,119 @@ function toast(message, kind = "ok") {
   node.textContent = message;
   $("#toasts").appendChild(node);
   setTimeout(() => node.remove(), 4200);
+}
+
+function kitchenBalloon(order, next) {
+  const elapsed = minutesSince(order.updated_at || order.created_at);
+  const node = document.createElement("div");
+  node.className = "toast kitchen";
+  node.dataset.order = order.id;
+  node.dataset.status = order.status;
+  node.innerHTML = `
+    <div class="kitchen-head">
+      <strong>#${order.number} · ${esc((STATUS[order.status] || [order.status])[0])}</strong>
+      <button class="kitchen-close" data-action="dismiss-kitchen" data-id="${esc(order.id)}" aria-label="Dispensar">
+        ${icon("x", 14)}
+      </button>
+    </div>
+    <div class="kitchen-customer">${esc(order.customer)} · <span class="kitchen-elapsed">${elapsed} min</span></div>
+    <div class="help">${esc(next.prompt)}</div>
+    <div class="row">
+      <button class="btn sm primary" data-action="kitchen-action" data-id="${esc(order.id)}" data-to="${esc(next.to)}">${esc(next.label)}</button>
+      <button class="btn sm ghost" data-action="open-order" data-id="${esc(order.id)}">Ver pedido</button>
+    </div>`;
+  $("#toasts").appendChild(node);
+  state.kitchenNodes[order.id] = node;
+}
+
+function maybeKitchenReminders() {
+  if (!state.data) return;
+  const active = state.data.orders.filter((order) => KITCHEN_NEXT[order.status]);
+  for (const [id, node] of Object.entries(state.kitchenNodes)) {
+    const order = active.find((item) => item.id === id);
+    if (!order || node.dataset.status !== order.status) {
+      node.remove();
+      delete state.kitchenNodes[id];
+      continue;
+    }
+    const elapsed = minutesSince(order.updated_at || order.created_at);
+    const label = node.querySelector(".kitchen-elapsed");
+    if (label) label.textContent = `${elapsed} min`;
+  }
+
+  const now = Date.now();
+  for (const order of active.slice(0, 4)) {
+    if (state.kitchenNodes[order.id]) continue;
+    const last = state.kitchenReminded[order.id] || 0;
+    if (now - last < 120_000) continue;
+    state.kitchenReminded[order.id] = now;
+    kitchenBalloon(order, KITCHEN_NEXT[order.status]);
+  }
+}
+
+function dismissKitchenNode(orderId) {
+  const node = state.kitchenNodes[orderId];
+  if (node) node.remove();
+  delete state.kitchenNodes[orderId];
+  state.kitchenReminded[orderId] = Date.now();
+}
+
+async function startProduction(orderId) {
+  await api(`/api/orders/${orderId}/transition`, { to: "dispatched" });
+  return api(`/api/orders/${orderId}/transition`, { to: "in_production" });
+}
+
+function applyKitchenMode() {
+  document.body.classList.toggle(
+    "kitchen-mode",
+    Boolean(state.kitchenMode && state.view === "kitchen"),
+  );
+}
+
+function beepKitchen() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    const context = new Ctx();
+    context.resume?.().catch(() => {});
+    const play = (frequency, delay, duration) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(0.0001, context.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.07, context.currentTime + delay + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + delay + duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(context.currentTime + delay);
+      oscillator.stop(context.currentTime + delay + duration);
+    };
+    play(880, 0, 0.18);
+    play(660, 0.22, 0.2);
+    setTimeout(() => context.close?.(), 800);
+  } catch {
+    /* som indisponível */
+  }
+}
+
+function maybeKitchenNewOrders() {
+  if (!state.data) return;
+  const ids = new Set(state.data.orders.map((order) => order.id));
+  if (!state.kitchenKnown) {
+    state.kitchenKnown = ids;
+    return;
+  }
+  const fresh = state.data.orders.filter(
+    (order) => !state.kitchenKnown.has(order.id) && KITCHEN_NEXT[order.status],
+  );
+  state.kitchenKnown = ids;
+  if (fresh.length && state.view === "kitchen") {
+    const order = fresh[0];
+    const extra = fresh.length > 1 ? ` (+${fresh.length - 1})` : "";
+    toast(`Novo pedido #${order.number} na cozinha${extra}`, "ok");
+    if (state.kitchenSound) beepKitchen();
+  }
 }
 
 /* ── render ─────────────────────────────────────────────────────────────── */
@@ -336,6 +510,7 @@ function render() {
     if (state.mpTab === "out") ensureExpenses();
     else applyMpFilter();
   }
+  applyKitchenMode();
 }
 
 function kpi(label, value, sub, iconName) {
@@ -445,38 +620,99 @@ function orders(data) {
 }
 
 function ticket(order, action) {
-  const elapsed = minutesSince(order.created_at);
-  const late = elapsed > 35;
-  return `<div class="ticket">
-    <div class="ticket-top"><strong>#${order.number}</strong><span class="timer ${late ? "late" : ""}">${elapsed} min</span></div>
-    <div class="muted" style="font-size:12px">${esc(order.customer)}</div>
+  const elapsed = minutesSince(order.updated_at || order.created_at);
+  const tone = elapsed >= 25 ? "late" : elapsed >= 12 ? "warn" : "good";
+  const isNew = order.status === "paid_confirmed";
+  const primary = action.to === "start-production"
+    ? `<button class="btn sm primary" data-action="start-production" data-id="${order.id}">${esc(action.label)}</button>`
+    : `<button class="btn sm primary" data-action="transition" data-id="${order.id}" data-to="${action.to}">${esc(action.label)}</button>`;
+  const pickup = order.status === "ready"
+    ? `<button class="btn sm ghost" data-action="transition" data-id="${order.id}" data-to="picked_up">Retirado</button>`
+    : "";
+  return `<div class="ticket ${isNew ? "new" : ""}">
+    <div class="ticket-top">
+      <strong>#${order.number}</strong>
+      <span class="timer ${tone}">${elapsed} min</span>
+    </div>
+    <div class="ticket-customer">${esc(order.customer)} · ${esc(CHANNEL[order.channel] || order.channel)}</div>
     <div class="ticket-items">
-      ${order.items.map((item) => `<div>${item.qty}× ${esc(item.name)}${item.notes ? ` · <span class="muted-2">${esc(item.notes)}</span>` : ""}</div>`).join("")}
+      ${order.items.map((item) => `<div class="ticket-item">
+        <span class="qty">${item.qty}×</span>
+        <span class="name">${esc(item.name)}</span>
+        ${item.notes ? `<span class="ticket-note">${esc(item.notes)}</span>` : ""}
+      </div>`).join("")}
     </div>
     <div class="ticket-foot">
       <span class="total">${money(order.total_cents)}</span>
-      <button class="btn sm primary" data-action="transition" data-id="${order.id}" data-to="${action.to}">${action.label}</button>
+      <div class="row">${pickup}${primary}<button class="btn sm ghost" data-action="open-order" data-id="${order.id}">Ver</button></div>
     </div>
   </div>`;
 }
 
 function kitchen(data) {
   const columns = [
-    { title: "Aguardando aceite", statuses: ["paid_confirmed"], action: () => ({ to: "dispatched", label: "Aceitar" }) },
-    { title: "Em preparo", statuses: ["dispatched", "in_production"], action: (order) => (order.status === "dispatched" ? { to: "in_production", label: "Iniciar" } : { to: "ready", label: "Pronto" }) },
-    { title: "Pronto", statuses: ["ready"], action: () => ({ to: "out_for_delivery", label: "Despachar" }) },
-    { title: "Em entrega", statuses: ["out_for_delivery"], action: () => ({ to: "delivered", label: "Entregue" }) },
+    {
+      title: "Novos",
+      tone: "new",
+      statuses: ["paid_confirmed"],
+      action: () => ({ to: "start-production", label: "Iniciar preparo" }),
+    },
+    {
+      title: "Em preparo",
+      tone: "prep",
+      statuses: ["dispatched", "in_production"],
+      action: (order) => (order.status === "dispatched"
+        ? { to: "in_production", label: "Iniciar preparo" }
+        : { to: "ready", label: "Marcar pronto" }),
+    },
+    {
+      title: "Prontos",
+      tone: "ready",
+      statuses: ["ready"],
+      action: () => ({ to: "out_for_delivery", label: "Despachar" }),
+    },
+    {
+      title: "Em entrega",
+      tone: "delivery",
+      statuses: ["out_for_delivery"],
+      action: () => ({ to: "delivered", label: "Entregue" }),
+    },
   ];
+  const active = data.orders.filter((order) => columns.some((column) => column.statuses.includes(order.status)));
+  const late = active.filter((order) => minutesSince(order.updated_at || order.created_at) >= 25).length;
+  const newCount = active.filter((order) => order.status === "paid_confirmed").length;
+  const prepCount = active.filter((order) => ["dispatched", "in_production"].includes(order.status)).length;
+  const readyCount = active.filter((order) => order.status === "ready").length;
 
   return `
-  <div class="page-head"><div><h2>Cozinha</h2><p>Arraste o fluxo pelas etapas; cada ação grava o evento.</p></div></div>
+  <div class="kitchen-top">
+    <div>
+      <h2>Cozinha</h2>
+      <p>Pedidos em tempo real. Toque para avançar o status.</p>
+    </div>
+    <div class="row">
+      <button class="btn sm ghost" data-action="kitchen-sound">${state.kitchenSound ? "Som ligado" : "Som desligado"}</button>
+      <button class="btn sm ghost" data-action="kitchen-fullscreen">Tela cheia</button>
+      <button class="btn sm ${state.kitchenMode ? "primary" : ""}" data-action="kitchen-mode">${state.kitchenMode ? "Sair do modo cozinha" : "Modo cozinha"}</button>
+    </div>
+  </div>
+  <div class="kitchen-kpis">
+    <div class="kitchen-kpi new"><b>${newCount}</b><span>Novos</span></div>
+    <div class="kitchen-kpi prep"><b>${prepCount}</b><span>Em preparo</span></div>
+    <div class="kitchen-kpi ready"><b>${readyCount}</b><span>Prontos</span></div>
+    <div class="kitchen-kpi late"><b>${late}</b><span>+25 min</span></div>
+  </div>
   <div class="board">
     ${columns.map((column) => {
-      const list = data.orders.filter((order) => column.statuses.includes(order.status));
-      return `<div class="column">
+      const list = data.orders
+        .filter((order) => column.statuses.includes(order.status))
+        .sort((left, right) => (left.updated_at || left.created_at) - (right.updated_at || right.created_at));
+      return `<div class="column ${column.tone}">
         <div class="column-head"><h3>${column.title}</h3><span class="count">${list.length}</span></div>
         <div class="column-body">
-          ${list.length ? list.map((order) => ticket(order, column.action(order))).join("") : `<div class="empty" style="padding:18px 6px">Nada aqui.</div>`}
+          ${list.length
+            ? list.map((order) => ticket(order, column.action(order))).join("")
+            : `<div class="empty" style="padding:18px 6px">Nada aqui.</div>`}
         </div>
       </div>`;
     }).join("")}
@@ -622,6 +858,13 @@ function buildMenuReply(thread) {
     }
     lines.push("");
   }
+  const policy = (state.data && state.data.payments && state.data.payments.policy) || {};
+  const pixKey = policy.pix_key || "";
+  if (pixKey || state.menuDeliveryPayment) {
+    lines.push("", "*Pagamento*");
+    if (pixKey) lines.push(`• Pix: ${pixKey} (confirmação automática)`);
+    if (state.menuDeliveryPayment) lines.push("• Dinheiro ou cartão na entrega, direto para o entregador");
+  }
   lines.push("Me diga os itens, a quantidade e os detalhes (sem cebola, adicional, etc.) que eu monto o pedido e envio para a cozinha.");
   return { text: lines.join("\n").trim(), items: used, error: null };
 }
@@ -640,6 +883,7 @@ async function requestSuggestion(threadId) {
     items: current && current.threadId === threadId ? current.items || [] : [],
     error: null,
     blocked: false,
+    source: "llm",
   };
   render();
   try {
@@ -653,6 +897,7 @@ async function requestSuggestion(threadId) {
       items: blocked ? [] : result.items || [],
       error: blocked ? result.reason || "Sem sugestão para esta conversa." : null,
       blocked,
+      source: "llm",
     };
   } catch (error) {
     if (token !== state.waSuggestRequest) return;
@@ -663,9 +908,18 @@ async function requestSuggestion(threadId) {
       items: [],
       error: error.message || "Falha ao sugerir resposta",
       blocked: false,
+      source: "llm",
     };
   }
   render();
+  if (
+    state.waSuggestion
+    && state.waSuggestion.threadId === threadId
+    && !state.waSuggestion.blocked
+    && (state.waSuggestion.items || []).length
+  ) {
+    generateCard(threadId, state.waSuggestion.items);
+  }
 }
 
 function maybeAutoSuggest() {
@@ -726,7 +980,7 @@ function waOrderCard(order) {
       <button class="btn primary sm" data-action="wa-order-commit">Criar pedido</button>
       <button class="btn ghost sm" data-action="wa-order-dismiss">Descartar</button>
     </div>
-    <div class="help">Entra como rascunho em Pedidos. A cozinha só recebe depois do pagamento confirmado; os detalhes (sem cebola, adicionais) seguem com os itens.</div>
+    <div class="help">Entra como aguardando pagamento em Pedidos. A cozinha só recebe depois do pagamento confirmado; os detalhes (sem cebola, adicionais) seguem com os itens.</div>
   </div>`;
 }
 
@@ -738,6 +992,21 @@ function waKindNotice(kind) {
   return `<div class="wa-suggest-bar"><span class="hint">${label}: sugestões de resposta desativadas. Marque como cliente para liberar.</span></div>`;
 }
 
+async function generateCard(threadId, items) {
+  state.waCard = { threadId, loading: true };
+  render();
+  try {
+    const result = await api("/api/whatsapp/menu-card", {
+      thread_id: threadId,
+      item_ids: (items || []).map((item) => item.id).filter(Boolean),
+    });
+    state.waCard = { threadId, loading: false, url: result.url, path: result.path, count: result.items };
+  } catch (error) {
+    state.waCard = { threadId, loading: false, error: error.message || "Falha ao gerar a imagem" };
+  }
+  render();
+}
+
 function waSuggestBox(thread, suggestion, aiReady) {
   if (!suggestion) {
     return `<div class="wa-suggest-bar">
@@ -746,6 +1015,11 @@ function waSuggestBox(thread, suggestion, aiReady) {
         <button class="btn sm" data-action="wa-menu" data-id="${esc(thread.id)}">${icon("menu", 14)} Montar cardápio</button>
         ${aiReady ? `<button class="btn sm" data-action="wa-suggest" data-id="${esc(thread.id)}">${icon("spark", 14)} Sugerir resposta</button>` : ""}
       </div>
+      <label class="switch">
+        <input type="checkbox" id="menu-delivery-pay" ${state.menuDeliveryPayment ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Pagamento ao entregador</span>
+      </label>
     </div>`;
   }
   if (suggestion.loading) {
@@ -757,17 +1031,36 @@ function waSuggestBox(thread, suggestion, aiReady) {
       ${aiReady ? `<button class="btn sm ghost" data-action="wa-suggest" data-id="${esc(thread.id)}">${icon("spark", 14)} Tentar de novo</button>` : ""}
     </div>`;
   }
+  const card = state.waCard && state.waCard.threadId === thread.id ? state.waCard : null;
   return `<div class="wa-suggest">
     <div class="wa-suggest-head"><strong>Sugestão de resposta</strong><span class="hint">revise antes de enviar</span></div>
     ${menuPreview(suggestion.items || [])}
+    ${card ? `<div class="wa-card-preview">
+      ${card.loading
+        ? `<div class="help">Gerando imagem do cardápio...</div>`
+        : card.url
+          ? `<img src="${esc(card.url)}" alt="Cardápio em imagem">
+             <div class="row">
+               <button class="btn primary sm" data-action="wa-card-paste" data-id="${esc(thread.id)}">Anexar imagem no WhatsApp</button>
+               <a class="btn sm ghost" href="${esc(card.url)}" download="cardapio.png">Baixar</a>
+             </div>
+             <div class="help">A imagem vai como anexo. O texto pode ir como legenda ou em seguida.</div>`
+          : `<div class="help" style="color:var(--bad)">${esc(card.error || "Falha ao gerar a imagem")}</div>`}
+    </div>` : ""}
     <textarea class="textarea" id="wa-suggest-text" rows="4" placeholder="A sugestão aparece aqui">${esc(suggestion.text || "")}</textarea>
     ${suggestion.error ? `<div class="help" style="color:var(--bad)">${esc(suggestion.error)}</div>` : ""}
     <div class="row">
       <button class="btn primary sm" data-action="wa-fill" data-id="${esc(thread.id)}">Usar e preencher</button>
       <button class="btn ghost sm" data-action="wa-copy" data-id="${esc(thread.id)}">Copiar</button>
       <button class="btn ghost sm" data-action="wa-paste" data-id="${esc(thread.id)}">Colar no WhatsApp</button>
+      <button class="btn ghost sm" data-action="wa-card" data-id="${esc(thread.id)}">${card && card.url ? "Gerar outra imagem" : "Gerar imagem"}</button>
       ${aiReady ? `<button class="btn ghost sm" data-action="wa-suggest" data-id="${esc(thread.id)}">Gerar outra</button>` : ""}
       <button class="btn ghost sm" data-action="wa-menu" data-id="${esc(thread.id)}">Montar cardápio</button>
+      ${suggestion.source === "menu" ? `<label class="switch">
+        <input type="checkbox" id="menu-delivery-pay" ${state.menuDeliveryPayment ? "checked" : ""}>
+        <span class="track"></span>
+        <span>Pagamento ao entregador</span>
+      </label>` : ""}
       <button class="btn ghost sm" data-action="wa-dismiss">Descartar</button>
     </div>
     <div class="help">O console coloca o texto no campo do WhatsApp. Você revisa e aperta Enter; nada é enviado.</div>
@@ -827,7 +1120,7 @@ function whatsappInbox(data, wa) {
           </select>` : ""}
         </div>
         ${canSuggest ? waSuggestBox(selected, suggestion, aiReady) : selected ? waKindNotice(kind) : ""}
-        ${data.features?.order_detect && selected && kind === "customer" ? `<div class="wa-order-bar">
+        ${data.features?.order_detect && aiReady && selected && kind === "customer" ? `<div class="wa-order-bar">
           <span class="hint">Transforme a conversa em pedido com itens, quantidades e observações.</span>
           <button class="btn sm" data-action="wa-order-detect" data-id="${esc(selected.id)}">Detectar pedido</button>
         </div>` : ""}
@@ -856,7 +1149,7 @@ function menu(data) {
   return `
   <div class="page-head">
     <div><h2>Cardápio</h2><p>${data.catalog.length} categorias · ${total} itens</p></div>
-    <div class="row"><button class="btn primary" data-action="kc-open">Importar cardápio</button></div>
+    <div class="row">${data.features?.menu_assistant && data.ai?.enabled && data.ai?.configured ? `<button class="btn" data-action="ma-open">Assistente de cardápio</button>` : ""}<button class="btn primary" data-action="kc-open">Importar cardápio</button></div>
   </div>
   <div class="note"><span>${icon("menu", 18)}</span><div>${data.catalog.length ? "Leitura nesta versão. Reimporte pelo KiCardápio para atualizar preços e itens." : "Cardápio vazio. Importe o cardápio público de um restaurante do KiCardápio."}</div></div>
   <div class="cat-grid">
@@ -892,6 +1185,19 @@ function payments(data) {
             <span>Confirmação automática por Pix, 0,99% por transação. Declaração do administrador desabilitada.</span>
           </div>
         </div>
+
+        <div class="field" style="margin-top:16px">
+          <label>Chave Pix</label>
+          <input class="input" id="pix-key" value="${esc(policy.pix_key || "")}" placeholder="telefone, e-mail, CPF/CNPJ ou aleatória">
+          <div class="help">Enviada nas respostas de pagamento. No Mercado Pago a confirmação é automática; não peça comprovante.</div>
+        </div>
+
+        <label class="switch" style="margin-top:14px">
+          <input type="checkbox" id="manual-confirm" ${policy.manual_confirmation ? "checked" : ""}>
+          <span class="track"></span>
+          <span>Aceitar confirmação manual (dinheiro/cartão)</span>
+        </label>
+        <div class="help">No Mercado Pago, o Pix continua automático. Esta opção libera dinheiro/cartão na entrega e inicia o pedido quando o atendente confirmar.</div>
 
         <div class="field" style="margin-top:16px">
           <label class="switch">
@@ -1604,7 +1910,7 @@ function settings(data) {
       </label>
       <div class="help">As regras rodam sempre. Com o LLM ligado, ele refina a triagem e sugere respostas no console; você revisa e envia.</div>
       <label class="switch" style="margin-top:10px">
-        <input type="checkbox" id="ai-auto" ${state.autoReply ? "checked" : ""}>
+        <input type="checkbox" id="ai-auto" ${state.autoReply ? "checked" : ""} ${ai.configured ? "" : "disabled"}>
         <span class="track"></span>
         <span>Gerar resposta automaticamente</span>
       </label>
@@ -1613,14 +1919,19 @@ function settings(data) {
         <label class="field"><span>Modelo</span><input class="input" id="ai-model" value="${esc(ai.model || "deepseek-chat")}"></label>
         <label class="field"><span>Base URL</span><input class="input" id="ai-base" value="${esc(ai.base_url || "https://api.deepseek.com")}"></label>
         <label class="field" style="grid-column:1/-1"><span>API key</span>
-          <input class="input" id="ai-key" type="password" autocomplete="off" placeholder="${ai.configured ? `configurada (${esc(ai.hint || "…")}) — informe para trocar` : "sk-..."}">
+          <input class="input" id="ai-key" type="password" autocomplete="new-password" placeholder="${ai.configured ? `configurada (${esc(ai.hint || "…")}) — informe para trocar` : "sk-..."}">
         </label>
       </div>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" data-action="ai-save">Salvar</button>
         <button class="btn ghost" data-action="ai-test">Testar conexão</button>
         <button class="btn ghost" data-action="ai-retry">Reprocessar erros</button>
+        ${ai.configured ? `<button class="btn danger sm" data-action="ai-clear">Remover chave</button>` : ""}
         <span class="hint muted-2">${ai.last_run_at ? `última execução ${relative(ai.last_run_at)}` : "ainda não executou"}</span>
+      </div>
+      <div class="note privacy" style="margin-top:12px">
+        <span>${icon("info", 18)}</span>
+        <div>A chave fica cifrada com DPAPI neste computador e nunca é devolvida pela API. O texto das conversas só é enviado ao DeepSeek quando o LLM está ligado. Sem chave, a triagem é local por regras e as funções de LLM ficam desativadas.</div>
       </div>
       ${ai.last_error ? `<div class="note" style="margin-top:12px"><span>${icon("info", 18)}</span><div>${esc(ai.last_error)}</div></div>` : ""}
     </div>
@@ -1726,6 +2037,9 @@ function renderDrawer() {
     if (action.kind === "charge") {
       return `<button class="btn primary" data-action="charge" data-id="${order.id}">Gerar cobrança Pix</button>`;
     }
+    if (order.status === "paid_confirmed" && action.to === "dispatched") {
+      return `<button class="btn primary" data-action="start-production" data-id="${order.id}">Iniciar preparo</button>`;
+    }
     const danger = ["canceled", "refunded"].includes(action.to);
     return `<button class="btn ${danger ? "danger" : ""}" data-action="transition" data-id="${order.id}" data-to="${action.to}">${ACTION[action.to] || action.to}</button>`;
   }).join("");
@@ -1810,6 +2124,191 @@ function closeDrawer() {
 /* ── modal ──────────────────────────────────────────────────────────────── */
 
 let modalHandler = null;
+
+function openMenuAssistant() {
+  if (!state.menuAssistant) {
+    state.menuAssistant = {
+      messages: [],
+      images: [],
+      proposal: [],
+      missing: [],
+      input: "",
+      loading: false,
+    };
+  }
+  openModal({
+    title: "Assistente de cardápio",
+    body: '<div id="ma-root"></div>',
+    confirmLabel: "Fechar",
+    onConfirm: async () => {},
+  });
+  $("#modal").classList.add("wide");
+  renderMenuAssistant();
+}
+
+function renderMenuAssistant() {
+  const root = document.getElementById("ma-root");
+  const assistant = state.menuAssistant;
+  if (!root || !assistant) return;
+  const itemOps = assistant.proposal.filter((operation) => operation.kind === "item");
+  const categoryOps = assistant.proposal.filter((operation) => operation.kind === "category");
+  root.innerHTML = `
+    <div class="ma-note">
+      ${icon("info", 16)}
+      <span>O assistente só cadastra o que você informar. Nada de preço, item ou descrição inventados. Confira a prévia antes de confirmar.</span>
+    </div>
+    <div class="ma-chat">
+      ${assistant.messages.length
+        ? assistant.messages.map((message) => `<div class="ma-msg ${message.role}">${esc(message.content)}</div>`).join("")
+        : `<div class="ma-msg assistant">Olá. Diga as categorias, itens, preços e descrições. Pode mandar vários de uma vez e anexar imagens por URL ou upload.</div>`}
+    </div>
+    ${assistant.images.length ? `<div class="ma-images">${assistant.images.map((image, index) => `<span class="ma-img">
+      <img src="${esc(image.url)}" alt="">
+      <button data-action="ma-remove-image" data-index="${index}" aria-label="Remover imagem">${icon("x", 12)}</button>
+    </span>`).join("")}</div>` : ""}
+    <div class="ma-input">
+      <textarea class="textarea" id="ma-text" rows="3" placeholder="Ex.: cadastre a categoria Bebidas com Suco de laranja a 8,00 e Água a 3,00.">${esc(assistant.input)}</textarea>
+      <div class="row">
+        <label class="btn sm ghost">Anexar imagem<input type="file" id="ma-file" accept="image/*" hidden></label>
+        <input class="input" id="ma-url" placeholder="URL da imagem">
+        <button class="btn sm ghost" data-action="ma-add-url">Adicionar URL</button>
+        <button class="btn primary sm" data-action="ma-send" ${assistant.loading ? "disabled" : ""}>${assistant.loading ? "Enviando..." : "Enviar"}</button>
+      </div>
+    </div>
+    ${assistant.proposal.length ? `<div class="ma-proposal">
+      <div class="ma-proposal-head">
+        <strong>Prévia do cadastro</strong>
+        <span class="hint">${categoryOps.length} categoria(s) · ${itemOps.length} item(ns)</span>
+      </div>
+      ${assistant.proposal.map((operation, index) => operation.kind === "category"
+        ? `<div class="ma-op" id="ma-op-${index}">
+            <label class="ma-check"><input type="checkbox" data-ma-include="${index}" checked></label>
+            <span class="ma-kind">Categoria</span>
+            <input class="input" data-ma-field="name" value="${esc(operation.name)}" placeholder="Nome da categoria">
+          </div>`
+        : `<div class="ma-op item" id="ma-op-${index}">
+            <label class="ma-check"><input type="checkbox" data-ma-include="${index}" checked></label>
+            <span class="ma-kind">Item</span>
+            <input class="input" data-ma-field="category" value="${esc(operation.category)}" placeholder="Categoria">
+            <input class="input" data-ma-field="name" value="${esc(operation.name)}" placeholder="Nome do item">
+            <input class="input" data-ma-field="price" value="${operation.price_cents != null ? (operation.price_cents / 100).toFixed(2).replace(".", ",") : ""}" placeholder="Preço">
+            <input class="input" data-ma-field="description" value="${esc(operation.description || "")}" placeholder="Descrição">
+            <input class="input" data-ma-field="image_url" value="${esc(operation.image_url || "")}" placeholder="URL da imagem">
+          </div>`).join("")}
+      ${assistant.missing.length ? `<div class="ma-missing">Falta: ${assistant.missing.map((item) => esc(item)).join(" · ")}</div>` : ""}
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary sm" data-action="ma-commit">Cadastrar selecionados</button>
+        <button class="btn ghost sm" data-action="ma-reset">Limpar conversa</button>
+      </div>
+    </div>` : ""}
+  `;
+}
+
+async function maSend() {
+  const assistant = state.menuAssistant;
+  if (!assistant || assistant.loading) return;
+  const text = document.getElementById("ma-text")?.value.trim() || "";
+  const url = document.getElementById("ma-url")?.value.trim() || "";
+  if (url) {
+    assistant.images.push({ url });
+  }
+  if (!text) {
+    toast("Escreva o que deseja cadastrar", "bad");
+    return;
+  }
+  assistant.messages.push({ role: "user", content: text });
+  assistant.input = "";
+  assistant.loading = true;
+  renderMenuAssistant();
+  try {
+    const result = await api("/api/menu/assistant", {
+      messages: assistant.messages.slice(0, -1),
+      text,
+      image_urls: assistant.images.map((image) => image.url),
+    });
+    if (result.reply) assistant.messages.push({ role: "assistant", content: result.reply });
+    assistant.proposal = result.operations || [];
+    assistant.missing = result.missing || [];
+  } catch (error) {
+    toast(error.message || "Falha no assistente", "bad");
+    assistant.messages.push({
+      role: "assistant",
+      content: error.message || "Não consegui processar agora. Tente de novo.",
+    });
+  }
+  assistant.loading = false;
+  renderMenuAssistant();
+}
+
+async function maUpload(file) {
+  const assistant = state.menuAssistant;
+  if (!assistant || !file) return;
+  if (file.size > 8 * 1024 * 1024) {
+    toast("Imagem maior que 8 MB", "bad");
+    return;
+  }
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("falha ao ler o arquivo"));
+      reader.readAsDataURL(file);
+    });
+    const result = await api("/api/menu/upload", { filename: file.name, data });
+    assistant.images.push({ url: result.url, path: result.path, name: result.name });
+    assistant.messages.push({ role: "user", content: `Imagem anexada: ${file.name}` });
+    renderMenuAssistant();
+    toast("Imagem anexada", "ok");
+  } catch (error) {
+    toast(error.message || "Falha ao anexar imagem", "bad");
+  }
+}
+
+async function maCommit() {
+  const assistant = state.menuAssistant;
+  if (!assistant) return;
+  const operations = [];
+  assistant.proposal.forEach((operation, index) => {
+    const box = document.getElementById(`ma-op-${index}`);
+    if (!box) return;
+    if (!box.querySelector(`[data-ma-include="${index}"]`)?.checked) return;
+    const field = (name) => box.querySelector(`[data-ma-field="${name}"]`)?.value.trim() || "";
+    if (operation.kind === "category") {
+      operations.push({ kind: "category", name: field("name") });
+      return;
+    }
+    const imageUrl = field("image_url");
+    const image = assistant.images.find((entry) => entry.url === imageUrl);
+    operations.push({
+      kind: "item",
+      category: field("category"),
+      name: field("name"),
+      price: field("price"),
+      description: field("description"),
+      image_url: imageUrl || null,
+      image_path: image?.path || null,
+    });
+  });
+  if (!operations.length) {
+    toast("Selecione ao menos uma operação", "bad");
+    return;
+  }
+  try {
+    const result = await api("/api/menu/assistant/commit", { operations });
+    const stats = result.result || {};
+    toast(
+      `Cardápio atualizado: ${stats.categories_created || 0} categoria(s), ${stats.items_created || 0} item(ns)`,
+      "ok",
+    );
+    await load();
+    assistant.messages.push({ role: "assistant", content: "Cadastro concluído." });
+    assistant.proposal = [];
+    assistant.missing = [];
+    renderMenuAssistant();
+  } catch (error) {
+    toast(error.message || "Falha ao cadastrar", "bad");
+  }
+}
 
 function openModal({ title, body, confirmLabel = "Confirmar", cancelLabel = "Cancelar", danger = false, onConfirm }) {
   const cancelButton = cancelLabel === null
@@ -1910,6 +2409,51 @@ function closeModal() {
   $("#modal-overlay").hidden = true;
   modalHandler = null;
   $("#modal").innerHTML = "";
+  $("#modal").classList.remove("wide");
+}
+
+function openOrderCloseModal(kind) {
+  const order = (state.data?.orders || []).find((item) => item.id === state.selected);
+  if (!order) return;
+  const refund = kind === "refund";
+  const amount = money(order.total_cents);
+  openModal({
+    title: refund ? `Estornar pedido #${order.number}` : `Cancelar pedido #${order.number}`,
+    body: `
+      <p class="muted" style="margin-top:0">
+        ${refund
+          ? "A devolução do dinheiro é manual: faça no Mercado Pago ou no caixa e registre aqui."
+          : "O pedido será cancelado e sairá da cozinha."}
+      </p>
+      ${refund ? `<div class="line"><span class="muted">Valor a devolver</span><strong>${amount}</strong></div>` : ""}
+      <label class="field" style="margin-top:12px"><span>Motivo</span>
+        <textarea class="textarea" id="order-reason" placeholder="Ex.: cliente desistiu, item esgotado, endereço fora da área..."></textarea>
+      </label>
+      <label class="switch" style="margin-top:12px">
+        <input type="checkbox" id="order-notify" checked>
+        <span class="track"></span>
+        <span>Criar mensagem para o cliente na caixa de saída</span>
+      </label>
+      <div class="note" style="margin-top:12px">
+        <span>${icon("info", 18)}</span>
+        <div>${refund
+          ? "O pedido vira <strong>Estornado</strong> na aplicação. O dinheiro só volta depois da devolução manual."
+          : "O pedido vira <strong>Cancelado</strong> na aplicação. Se já houve pagamento, use o estorno."}</div>
+      </div>`,
+    confirmLabel: refund ? "Confirmar estorno" : "Confirmar cancelamento",
+    danger: true,
+    onConfirm: async () => {
+      const reason = ($("#order-reason")?.value || "").trim();
+      const notify = Boolean($("#order-notify")?.checked);
+      await api(`/api/orders/${order.id}/${refund ? "refund" : "cancel"}`, { reason, notify });
+      await load();
+      toast(
+        refund ? "Pedido estornado. Devolução manual registrada." : "Pedido cancelado.",
+        "ok",
+      );
+      if (notify) toast("Mensagem criada na caixa de saída.", "ok");
+    },
+  });
 }
 
 async function confirmModal() {
@@ -2040,19 +2584,29 @@ function openOrder(id) {
 
 async function confirmPayment(id) {
   const order = state.data.orders.find((item) => item.id === id);
+  if (!order) return;
+  const method = order.payment_method || (state.data.payments.policy.mode === "mercadopago" ? "cash" : "pix_static");
   openModal({
     title: `Confirmar pagamento do pedido #${order.number}`,
     body: `
-      <p class="muted" style="margin:0;font-size:13px">A declaração do administrador é registrada como evidência. O pedido entra na cozinha em seguida.</p>
-      <div class="field"><label>Quem declarou</label><input class="input" id="declared-by" value="admin"></div>
-      <div class="field"><label>Declaração</label><textarea class="textarea" id="declaration">Recebi o comprovante do Pix.</textarea></div>`,
-    confirmLabel: "Confirmar pagamento",
+      <p class="muted" style="margin:0;font-size:13px">A confirmação é registrada como evidência e o pedido entra em preparo imediatamente.</p>
+      <div class="field"><label>Forma de pagamento</label>
+        <select class="input" id="payment-method">
+          <option value="pix_static" ${method === "pix_static" ? "selected" : ""}>Pix</option>
+          <option value="cash" ${method === "cash" ? "selected" : ""}>Dinheiro na entrega</option>
+          <option value="card" ${method === "card" ? "selected" : ""}>Cartão na entrega</option>
+        </select>
+      </div>
+      <div class="field"><label>Quem confirmou</label><input class="input" id="declared-by" value="admin"></div>
+      <div class="field"><label>Observação</label><textarea class="textarea" id="declaration">Pagamento confirmado pelo atendente.</textarea></div>`,
+    confirmLabel: "Confirmar e iniciar",
     onConfirm: async () => {
       await api(`/api/orders/${id}/confirm`, {
         declared_by: $("#declared-by").value.trim() || "admin",
-        declaration: $("#declaration").value.trim() || "Pagamento confirmado.",
+        declaration: $("#declaration").value.trim() || "Pagamento confirmado pelo atendente.",
+        method: $("#payment-method").value,
       });
-      toast("Pagamento confirmado", "ok");
+      toast("Pagamento confirmado. Pedido em preparo.", "ok");
       await load();
     },
   });
@@ -2113,9 +2667,43 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "wa-suggest-text" && state.waSuggestion) {
     state.waSuggestion.text = event.target.value;
   }
+  if (event.target.id === "ma-text" && state.menuAssistant) {
+    state.menuAssistant.input = event.target.value;
+  }
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.id === "ma-file") {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (file) maUpload(file);
+    return;
+  }
+  if (event.target.id === "menu-delivery-pay") {
+    state.menuDeliveryPayment = event.target.checked;
+    try {
+      localStorage.setItem("anota.menuDeliveryPay", state.menuDeliveryPayment ? "1" : "0");
+    } catch {
+      /* preferência local indisponível */
+    }
+    if (state.waSuggestion && state.waSuggestion.source === "menu") {
+      const thread = ((state.data && state.data.whatsapp && state.data.whatsapp.threads) || []).find(
+        (item) => item.id === state.waSuggestion.threadId,
+      );
+      const built = buildMenuReply(thread);
+      state.waSuggestion = {
+        threadId: state.waSuggestion.threadId,
+        loading: false,
+        text: built.text,
+        items: built.items,
+        error: built.error,
+        blocked: false,
+        source: "menu",
+      };
+    }
+    render();
+    return;
+  }
   if (event.target.id === "ai-auto") {
     state.autoReply = event.target.checked;
     try {
@@ -2213,8 +2801,10 @@ document.addEventListener("click", async (event) => {
         items: built.items,
         error: built.error,
         blocked: false,
+        source: "menu",
       };
       render();
+      if (built.items.length) generateCard(threadId, built.items);
       break;
     }
 
@@ -2278,6 +2868,39 @@ document.addEventListener("click", async (event) => {
       break;
     }
 
+    case "wa-card": {
+      const threadId = target.dataset.id;
+      if (!threadId) break;
+      const items = (state.waSuggestion && state.waSuggestion.items) || [];
+      generateCard(threadId, items);
+      break;
+    }
+
+    case "wa-card-paste": {
+      const threadId = target.dataset.id;
+      if (!threadId) break;
+      if (contactKind(threadId) !== "customer") {
+        toast("Marque o contato como cliente antes de anexar", "bad");
+        break;
+      }
+      const items = (state.waSuggestion && state.waSuggestion.items) || [];
+      try {
+        const result = await api("/api/whatsapp/menu-card/paste", {
+          thread_id: threadId,
+          item_ids: items.map((item) => item.id).filter(Boolean),
+        });
+        toast(
+          result.attached === false
+            ? "Imagem enviada ao campo; confirme no WhatsApp."
+            : "Imagem anexada. Revise e envie.",
+          "ok",
+        );
+      } catch (error) {
+        toast(error.message || "Falha ao anexar a imagem", "bad");
+      }
+      break;
+    }
+
     case "wa-order-detect": {
       const threadId = target.dataset.id;
       if (!threadId) break;
@@ -2319,7 +2942,7 @@ document.addEventListener("click", async (event) => {
         });
         state.waOrder = null;
         await load();
-        toast(`Pedido #${result.number} criado`, "ok");
+        toast(`Pedido #${result.number} aguardando pagamento`, "ok");
       } catch (error) {
         toast(error.message || "Falha ao criar pedido", "bad");
       }
@@ -2334,6 +2957,71 @@ document.addEventListener("click", async (event) => {
     case "open-order":
       openOrder(id);
       break;
+
+    case "dismiss-kitchen":
+      if (id) dismissKitchenNode(id);
+      break;
+
+    case "kitchen-sound":
+      state.kitchenSound = !state.kitchenSound;
+      try {
+        localStorage.setItem("anota.kitchenSound", state.kitchenSound ? "1" : "0");
+      } catch {
+        /* preferência local indisponível */
+      }
+      if (state.kitchenSound) beepKitchen();
+      render();
+      break;
+
+    case "kitchen-mode":
+      state.kitchenMode = !state.kitchenMode;
+      try {
+        localStorage.setItem("anota.kitchenMode", state.kitchenMode ? "1" : "0");
+      } catch {
+        /* preferência local indisponível */
+      }
+      applyKitchenMode();
+      render();
+      break;
+
+    case "kitchen-fullscreen":
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+      } else {
+        document.documentElement.requestFullscreen?.();
+      }
+      break;
+
+    case "kitchen-action": {
+      const to = target.dataset.to;
+      if (!id || !to) break;
+      try {
+        if (to === "start-production") {
+          await startProduction(id);
+        } else {
+          await api(`/api/orders/${id}/transition`, { to });
+        }
+        dismissKitchenNode(id);
+        await load();
+        toast("Status atualizado", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao atualizar o status", "bad");
+      }
+      break;
+    }
+
+    case "start-production": {
+      if (!id) break;
+      try {
+        await startProduction(id);
+        dismissKitchenNode(id);
+        await load();
+        toast("Pedido em preparo", "ok");
+      } catch (error) {
+        toast(error.message || "Falha ao iniciar o preparo", "bad");
+      }
+      break;
+    }
 
     case "close-drawer":
       closeDrawer();
@@ -2419,8 +3107,16 @@ document.addEventListener("click", async (event) => {
     case "save-policy": {
       const allow = $("#allow-decl") && $("#allow-decl").checked;
       const admins = ($("#admins") ? $("#admins").value : "").split(/\n+/).map((value) => value.trim()).filter(Boolean);
+      const pixKey = $("#pix-key") ? $("#pix-key").value.trim() : "";
+      const manualConfirm = $("#manual-confirm") ? $("#manual-confirm").checked : true;
       await run(
-        () => api("/api/payment/policy", { mode: state.data.payments.policy.mode, allow_admin_declaration: allow, admin_ids: admins }),
+        () => api("/api/payment/policy", {
+          mode: state.data.payments.policy.mode,
+          allow_admin_declaration: allow,
+          admin_ids: admins,
+          pix_key: pixKey,
+          manual_confirmation: manualConfirm,
+        }),
         "Política salva",
       );
       break;
@@ -2585,6 +3281,50 @@ document.addEventListener("click", async (event) => {
       }
       break;
 
+    case "ma-open":
+      openMenuAssistant();
+      break;
+
+    case "ma-send":
+      await maSend();
+      break;
+
+    case "ma-add-url": {
+      const assistant = state.menuAssistant;
+      const url = document.getElementById("ma-url")?.value.trim() || "";
+      if (assistant && url) {
+        assistant.images.push({ url });
+        renderMenuAssistant();
+      }
+      break;
+    }
+
+    case "ma-remove-image": {
+      const assistant = state.menuAssistant;
+      const index = Number(target.dataset.index);
+      if (assistant && Number.isInteger(index)) {
+        assistant.images.splice(index, 1);
+        renderMenuAssistant();
+      }
+      break;
+    }
+
+    case "ma-commit":
+      await maCommit();
+      break;
+
+    case "ma-reset":
+      state.menuAssistant = {
+        messages: [],
+        images: [],
+        proposal: [],
+        missing: [],
+        input: "",
+        loading: false,
+      };
+      renderMenuAssistant();
+      break;
+
     case "kc-open":
       state.kc = { url: state.kc.url || "", preview: null };
       kcModal();
@@ -2635,6 +3375,20 @@ document.addEventListener("click", async (event) => {
       } catch (error) {
         toast(error.message || "Falha ao reenfileirar", "bad");
       }
+      break;
+
+    case "ai-clear":
+      openModal({
+        title: "Remover chave do DeepSeek",
+        body: `<p class="muted" style="margin:0">A chave será apagada deste computador e todas as funções de LLM serão desativadas. A triagem por regras continua funcionando.</p>`,
+        confirmLabel: "Remover chave",
+        danger: true,
+        onConfirm: async () => {
+          await api("/api/ai/clear", {});
+          await load();
+          toast("Chave removida. Funções de LLM desativadas.", "ok");
+        },
+      });
       break;
 
     case "notifications":
@@ -2868,11 +3622,23 @@ setInterval(() => {
 }, 3_000);
 
 setInterval(() => {
+  if (document.hidden || pollInFlight) return;
+  if (state.view !== "kitchen") return;
+  if (!$("#modal-overlay").hidden) return;
+  pollInFlight = true;
+  load().finally(() => {
+    pollInFlight = false;
+  });
+}, 4_000);
+
+setInterval(() => {
   if (document.hidden) return;
   const active = document.activeElement;
   if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
   load();
 }, 20_000);
+
+setInterval(maybeKitchenReminders, 120_000);
 
 document.documentElement.dataset.theme = (() => {
   const stored = localStorage.getItem("anota.theme") || localStorage.getItem("anota-theme");

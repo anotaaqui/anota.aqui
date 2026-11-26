@@ -128,4 +128,49 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
         "mp_hint": policy.mp_hint,
         "mp_sandbox": policy.mp_sandbox,
         "pix_modal": policy.pix_modal,
+        "pix_key": get_pix_key(conn),
+        "manual_confirmation": get_manual_confirmation(conn),
     }
+
+
+def get_pix_key(conn: sqlite3.Connection) -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key = 'payment.pix_key'").fetchone()
+    return str(row["value"]).strip() if row is not None else ""
+
+
+def get_manual_confirmation(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'payment.manual_confirmation'"
+    ).fetchone()
+    return row is None or str(row["value"]) != "0"
+
+
+def set_manual_confirmation(conn: sqlite3.Connection, enabled: bool) -> bool:
+    value = "1" if enabled else "0"
+    conn.execute(
+        """INSERT INTO settings (key, value, updated_at) VALUES ('payment.manual_confirmation', ?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+        (value, _now()),
+    )
+    return enabled
+
+
+def manual_confirmation_available(conn: sqlite3.Connection) -> bool:
+    policy = get_policy(conn)
+    if policy.mode == "manual":
+        return policy.allow_admin_declaration
+    return get_manual_confirmation(conn)
+
+
+def set_pix_key(conn: sqlite3.Connection, key: str) -> str:
+    value = (key or "").strip()[:140]
+    now = _now()
+    if value:
+        conn.execute(
+            """INSERT INTO settings (key, value, updated_at) VALUES ('payment.pix_key', ?, ?)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at""",
+            (value, now),
+        )
+    else:
+        conn.execute("DELETE FROM settings WHERE key = 'payment.pix_key'")
+    return value

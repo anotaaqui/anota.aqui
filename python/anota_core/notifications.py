@@ -14,10 +14,10 @@ from .outbox import repo as outbox
 
 # status -> (tema, event_key, texto)
 TEMPLATES: dict[str, tuple[str, str, str]] = {
-    "paid_confirmed": ("producao", "paid", "Pagamento confirmado! Seu pedido entrou na cozinha."),
-    "in_production": ("producao", "in_production", "Seu pedido está em preparo."),
-    "ready": ("entrega", "ready", "Seu pedido está pronto."),
-    "out_for_delivery": ("entrega", "out_for_delivery", "Seu pedido saiu para entrega."),
+    "paid_confirmed": ("producao", "paid", "Pagamento confirmado! Seu pedido entrou na cozinha. Chega rapidinho."),
+    "in_production": ("producao", "in_production", "Seu pedido está em preparo. Chega rapidinho."),
+    "ready": ("entrega", "ready", "Seu pedido está pronto. Chega rapidinho."),
+    "out_for_delivery": ("entrega", "out_for_delivery", "Seu pedido saiu para entrega. Chega rapidinho."),
     "delivered": ("posvenda", "delivered", "Pedido entregue. Como foi a experiência?"),
     "canceled": ("suporte", "canceled", "Seu pedido foi cancelado."),
     "refunded": ("pagamento", "refunded", "Seu pagamento foi estornado."),
@@ -47,11 +47,7 @@ def notify_transition(
     if exists is not None:
         return None
 
-    body = f"Pedido #{order['number']}: {text}"
-    if status == "out_for_delivery":
-        eta = order.get("eta_minutes") or 40
-        body += f" Previsão: {eta} min."
-
+    body = text
     base = public_base()
     token = order.get("tracking_token")
     if base and token:

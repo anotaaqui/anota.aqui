@@ -125,6 +125,17 @@ def snapshot(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
+def clear_key(conn: sqlite3.Connection) -> AISettings:
+    conn.execute(
+        """UPDATE ai_settings
+           SET api_key_ciphertext = NULL, api_key_hint = NULL, enabled = 0,
+               last_error = NULL, updated_at = ?
+           WHERE id = 1""",
+        (_now(),),
+    )
+    return get(conn)
+
+
 def _now() -> int:
     import time
 

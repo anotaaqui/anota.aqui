@@ -11,6 +11,7 @@ from anota_core.payments.settings import (
     configure_mercadopago,
     get_mercadopago_token,
     get_policy,
+    set_manual_confirmation,
     set_pix_modal,
     set_policy,
     snapshot,
@@ -74,7 +75,7 @@ def test_politica_padrao_e_declaracao() -> None:
     paid = service.declare_paid(
         conn, order["id"], declared_by="admin", declaration="Recebi o comprovante do Pix."
     )
-    assert paid["status"] == "paid_confirmed"
+    assert paid["status"] == "in_production"
     assert paid["payment_status"] == "confirmed"
 
     event = conn.execute(
@@ -93,15 +94,28 @@ def test_declaracao_exige_admin() -> None:
     conn.close()
 
 
-def test_mercadopago_desabilita_declaracao() -> None:
+def test_mercadopago_permite_confirmacao_manual_para_dinheiro() -> None:
     conn, order = setup_order()
     configure_mercadopago(conn, access_token="TEST-1234567890", sandbox=True)
     policy = set_policy(conn, mode="mercadopago")
-
     assert policy.allow_admin_declaration is False
 
+    paid = service.declare_paid(
+        conn, order["id"], declared_by="atendente", declaration="Cliente paga na entrega", method="cash"
+    )
+    assert paid["status"] == "in_production"
+    assert paid["payment_status"] == "confirmed"
+    assert paid["payment_method"] == "cash"
+    conn.close()
+
+
+def test_mercadopago_recusa_manual_desligada() -> None:
+    conn, order = setup_order()
+    configure_mercadopago(conn, access_token="TEST-1234567890", sandbox=True)
+    set_policy(conn, mode="mercadopago")
+    set_manual_confirmation(conn, False)
     with pytest.raises(PaymentPolicyError):
-        service.declare_paid(conn, order["id"], declared_by="admin", declaration="pago")
+        service.declare_paid(conn, order["id"], declared_by="atendente", declaration="pago")
     conn.close()
 
 

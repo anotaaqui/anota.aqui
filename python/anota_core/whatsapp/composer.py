@@ -10,6 +10,7 @@ segunda sessão no Firefox.
 from __future__ import annotations
 
 import ctypes
+import io
 import os
 import queue
 import re
@@ -20,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 CF_UNICODETEXT = 13
+CF_DIB = 8
 GMEM_MOVEABLE = 0x0002
 
 INSPECT_SCRIPT = r"""(() => {
@@ -59,7 +61,8 @@ INSPECT_SCRIPT = r"""(() => {
     phone,
     text: clean(input && input.innerText),
     active: document.activeElement === input,
-    hasFocus: document.hasFocus()
+    hasFocus: document.hasFocus(),
+    media: !!(main && main.querySelector('footer img, footer canvas, footer [data-testid*="media"], footer [data-testid*="image"]'))
   };
 })()"""
 
@@ -87,6 +90,7 @@ class _Job:
     phone: str | None
     expected_name: str | None
     paste_only: bool = False
+    image_path: str | None = None
     done: threading.Event = field(default_factory=threading.Event)
     result: dict[str, Any] | None = None
     error: str | None = None
@@ -155,6 +159,34 @@ def paste(
     return job.result or {}
 
 
+def paste_image(
+    image_path: str,
+    *,
+    phone: str | None = None,
+    expected_name: str | None = None,
+    timeout: float = 60,
+) -> dict[str, Any]:
+    """Anexa uma imagem no campo do WhatsApp via clipboard + Ctrl+V."""
+    if not _READY.is_set():
+        raise ComposerError("leitura BiDi offline; abra o Firefox pelo atalho anota.aqui")
+    if not image_path or not os.path.exists(image_path):
+        raise ComposerError("imagem do cardápio não encontrada")
+
+    job = _Job(
+        body="",
+        phone=phone,
+        expected_name=expected_name,
+        paste_only=True,
+        image_path=image_path,
+    )
+    _JOBS.put(job)
+    if not job.done.wait(timeout):
+        raise ComposerError("tempo esgotado ao anexar a imagem")
+    if job.error:
+        raise ComposerError(job.error)
+    return job.result or {}
+
+
 def process_jobs(
     evaluate: Callable[[str], dict[str, Any] | None],
     navigate: Callable[[str], None],
@@ -201,6 +233,19 @@ def _run(
         raise ComposerError("o campo já tem texto; limpe antes de preencher")
     if not _matches(state, digits, job.expected_name):
         raise ComposerError("a conversa aberta é outra")
+
+    if job.image_path:
+        _set_clipboard_image(job.image_path)
+        _activate(activate)
+        _safe_evaluate(evaluate)
+        perform(PASTE_ACTIONS)
+        time.sleep(1.0)
+        after = _safe_evaluate(evaluate)
+        return {
+            "chat": (after or state).get("name") or "",
+            "mode": "image",
+            "attached": bool(after and after.get("media")),
+        }
 
     after = _paste(evaluate, perform, activate, None if job.paste_only else job.body)
     if not after or not after.get("text"):
@@ -341,5 +386,57 @@ def _set_clipboard(text: str) -> None:
         user32.EmptyClipboard()
         if not user32.SetClipboardData(CF_UNICODETEXT, handle):
             raise ComposerError("não foi possível escrever no clipboard")
+    finally:
+        user32.CloseClipboard()
+
+
+def _set_clipboard_image(path: str) -> None:
+    if os.name != "nt":
+        raise ComposerError("anexo automático disponível no Windows")
+    try:
+        from PIL import Image
+    except ImportError as error:  # pragma: no cover - dependência opcional
+        raise ComposerError("Pillow não instalado; use Baixar imagem") from error
+
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+        buffer = io.BytesIO()
+        image.save(buffer, "BMP")
+    data = buffer.getvalue()[14:]  # remove o cabeçalho BITMAPFILEHEADER e mantém o DIB
+
+    user32 = ctypes.windll.user32
+    kernel32 = ctypes.windll.kernel32
+    kernel32.GlobalAlloc.restype = ctypes.c_void_p
+    kernel32.GlobalAlloc.argtypes = [ctypes.c_uint, ctypes.c_size_t]
+    kernel32.GlobalLock.restype = ctypes.c_void_p
+    kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+    user32.OpenClipboard.argtypes = [ctypes.c_void_p]
+    user32.SetClipboardData.restype = ctypes.c_void_p
+    user32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+
+    handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+    if not handle:
+        raise ComposerError("não foi possível alocar a imagem no clipboard")
+    pointer = kernel32.GlobalLock(handle)
+    if not pointer:
+        raise ComposerError("não foi possível travar a imagem no clipboard")
+    try:
+        ctypes.memmove(pointer, data, len(data))
+    finally:
+        kernel32.GlobalUnlock(handle)
+
+    opened = False
+    for _ in range(6):
+        if user32.OpenClipboard(None):
+            opened = True
+            break
+        time.sleep(0.1)
+    if not opened:
+        raise ComposerError("outro programa está usando o clipboard; tente de novo")
+    try:
+        user32.EmptyClipboard()
+        if not user32.SetClipboardData(CF_DIB, handle):
+            raise ComposerError("não foi possível colocar a imagem no clipboard")
     finally:
         user32.CloseClipboard()

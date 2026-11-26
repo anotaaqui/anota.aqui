@@ -5,6 +5,43 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.23] - 2026-11-26
+
+### Adicionado
+- **Assistente de cardápio por chat** (LLM): categorias e itens em lote, prévia editável, imagens por URL ou upload e gravação somente após confirmação. O modelo não inventa nome, preço, descrição ou imagem.
+- **Pagamento ao entregador** no heurístico e na LLM. Quando o cliente confirma (“tudo bem”, “pode ser”, “ok”), o pedido é iniciado em produção com dinheiro/cartão na entrega.
+- **Confirmação manual no Mercado Pago** para dinheiro/cartão, com início automático do pedido em produção.
+- **Chave DeepSeek em Ajustes** com DPAPI, dica do final, remoção e aviso de privacidade. Funções de LLM só aparecem e só executam com chave configurada.
+- Página de privacidade com a seção de LLM opcional (DeepSeek).
+- Filtro **Pagamento ao entregador** na resposta heurística de cardápio.
+- Avisos ao cliente sem “Pedido #”, sem previsão de tempo e com “Chega rapidinho”.
+
+### Corrigido
+- Pedido preso em rascunho após o atendente oferecer “pague ao entregador” e o cliente responder “tudo bem”: agora inicia em produção.
+- Conversas duplicadas `web:`/telefone unificadas.
+
+### Verificação
+- 122 testes Python, 41 TypeScript, schema 12; invariantes e varredura de credenciais verdes.
+
+## [0.2.0-dev.22] - 2026-11-26
+
+### Adicionado
+- **Painel da cozinha estilo iFood**: colunas Novos, Em preparo, Prontos e Em entrega; cartões com itens, observações, cronômetro, som de novo pedido, modo cozinha, tela cheia e atualização a cada 4 s.
+- **Balões no canto inferior direito** com o próximo passo do pedido e lembrete a cada 2 minutos até a conclusão.
+- **Cardápio em imagem PNG** com fotos, categorias, descrições e preços; endpoints para gerar, baixar e anexar no WhatsApp via clipboard.
+- **Chave Pix configurável** em Pagamentos. No modo Mercado Pago, a resposta envia a chave e avisa que a confirmação é automática, sem pedir comprovante.
+- **Intenção de pagamento**: quando o cliente diz que vai pagar, o pedido aberto avança para aguardando pagamento.
+- Pedido detectado pela conversa entra direto em **aguardando pagamento**.
+- **Cancelamento e estorno manual** com motivo: status cancelado/estornado, evento de pagamento e mensagem pronta na caixa de saída.
+- Landing: seção **Cozinha interativa**, com painel próprio, tablet/celular, impressão térmica e padrão de grande rede.
+
+### Alterado
+- Rótulos do fluxo: **Em andamento** e **Em preparo**; iniciar preparo em um clique.
+- O atalho e o instalador seguem abrindo o Firefox com `--remote-debugging-port 9222`.
+
+### Verificação
+- 112 testes Python, 41 TypeScript, schema 12; invariantes e varredura de credenciais verdes.
+
 ## [0.2.0-dev.21] - 2026-11-26
 
 ### Corrigido
