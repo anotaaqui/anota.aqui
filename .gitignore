@@ -1,0 +1,33 @@
+# dependências / build
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# artefatos de spike
+out/
+*.bin
+*.xpi
+*.zip
+
+# logs e segredos
+*.log
+.env
+.env.*
+bridge.json
+
+# dados locais do produto
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# sistema / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# opencode
+.opencode/
