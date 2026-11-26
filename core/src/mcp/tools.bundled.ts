@@ -167,5 +167,55 @@ export const AGENT_TOOLS = [
       "properties": {}
     },
     "sideEffects": "read"
+  },
+  {
+    "name": "payments.status",
+    "description": "Mostra o estado de pagamento do pedido, o modo ativo e a cobrança pendente.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_id"
+      ],
+      "properties": {
+        "order_id": {
+          "type": "string"
+        }
+      }
+    },
+    "sideEffects": "read"
+  },
+  {
+    "name": "payments.declare_paid",
+    "description": "Registra a declaração de pagamento feita pelo administrador. Só existe no modo manual com declaração habilitada; desaparece no Mercado Pago.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order_id",
+        "declared_by",
+        "declaration"
+      ],
+      "properties": {
+        "order_id": {
+          "type": "string"
+        },
+        "declared_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "declaration": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "run_id": {
+          "type": "string"
+        }
+      }
+    },
+    "sideEffects": "write",
+    "availableWhen": "admin_declaration"
   }
 ] as const;

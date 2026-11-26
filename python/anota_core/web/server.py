@@ -1,0 +1,692 @@
+"""Console local do anota.aqui (produto, não painel de progresso)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sqlite3
+import time
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from ..db import migrate, open_db, transaction
+from ..fsm import ORDER_STATUSES, OrderTransitionError, next_statuses
+from ..ids import uuid7
+from ..orders.repo import confirm_payment, create_order, get_order, transition_order
+from ..outbox import repo as outbox
+from ..paths import ensure_parent, resolve_db_path
+from ..payments import service as payments
+from ..payments.settings import (
+    PaymentPolicyError,
+    configure_mercadopago,
+    get_policy,
+    get_mercadopago_token,
+    set_policy,
+    snapshot,
+)
+from ..version import PRODUCT_NAME, PRODUCT_VERSION
+
+HERE = Path(__file__).resolve().parent
+DB_PATH: Path = resolve_db_path()
+
+STATUS_LABELS = {
+    "draft": "Rascunho",
+    "quoted": "Orçado",
+    "awaiting_payment": "Aguardando pagamento",
+    "paid_confirmed": "Pago",
+    "dispatched": "Aceito",
+    "in_production": "Em preparo",
+    "ready": "Pronto",
+    "out_for_delivery": "Saiu para entrega",
+    "delivered": "Entregue",
+    "picked_up": "Retirado",
+    "canceled": "Cancelado",
+    "refunded": "Estornado",
+}
+OUTBOX_LABELS = {
+    "queued": "Não respondida",
+    "inserting": "Preparando",
+    "inserted": "No campo",
+    "sent": "Enviada",
+    "blocked": "Bloqueada",
+    "canceled": "Descartada",
+    "expired": "Expirada",
+}
+THEME_LABELS = {
+    "pedido": "Pedido",
+    "pagamento": "Pagamento",
+    "producao": "Produção",
+    "entrega": "Entrega",
+    "suporte": "Suporte",
+    "posvenda": "Pós-venda",
+}
+CHANNEL_LABELS = {"whatsapp": "WhatsApp", "panel": "Painel", "qr": "QR Code", "phone": "Telefone"}
+PAID_STATUSES = {
+    "paid_confirmed", "dispatched", "in_production", "ready", "out_for_delivery", "delivered", "picked_up"
+}
+
+
+class DemoError(RuntimeError):
+    pass
+
+
+def _conn() -> sqlite3.Connection:
+    conn = open_db(DB_PATH)
+    migrate(conn)
+    return conn
+
+
+def _now() -> int:
+    return int(time.time() * 1000)
+
+
+def _today_start() -> int:
+    return int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+
+
+# ── leitura ──────────────────────────────────────────────────────────────────
+def _orders(conn: sqlite3.Connection, mode: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT o.*, c.name AS customer, c.phone_e164 AS phone
+           FROM orders o JOIN customers c ON c.id = o.customer_id
+           ORDER BY o.created_at DESC LIMIT 100"""
+    ).fetchall()
+    orders: list[dict[str, Any]] = []
+    for row in rows:
+        items = [
+            dict(item)
+            for item in conn.execute(
+                "SELECT name_snapshot AS name, qty, unit_price_cents, notes, station_id FROM order_items WHERE order_id = ?",
+                (row["id"],),
+            )
+        ]
+        events = [
+            dict(event)
+            for event in conn.execute(
+                "SELECT from_status, to_status, actor, ts FROM order_events WHERE order_id = ? ORDER BY ts",
+                (row["id"],),
+            )
+        ]
+        charge = payments.pending_charge(conn, row["id"])
+        actions = []
+        for target in next_statuses(row["status"]):
+            if target == "paid_confirmed":
+                if mode == "manual":
+                    actions.append({"kind": "confirm", "to": target})
+                continue
+            actions.append({"kind": "transition", "to": target})
+        if row["status"] == "awaiting_payment" and mode == "mercadopago":
+            actions.append({"kind": "charge", "to": None})
+        orders.append(
+            {
+                "id": row["id"],
+                "number": row["number"],
+                "customer": row["customer"],
+                "phone": row["phone"],
+                "channel": row["channel"],
+                "status": row["status"],
+                "payment_status": row["payment_status"],
+                "payment_method": row["payment_method"],
+                "total_cents": row["total_cents"],
+                "subtotal_cents": row["subtotal_cents"],
+                "delivery_fee_cents": row["delivery_fee_cents"],
+                "discount_cents": row["discount_cents"],
+                "created_at": row["created_at"],
+                "items": items,
+                "events": events,
+                "actions": actions,
+                "charge": payments._charge_public(charge) if charge else None,
+            }
+        )
+    return orders
+
+
+def _themes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT t.slug, t.name, t.sla_minutes, t.insert_allowed,
+                  SUM(CASE WHEN i.status IN ('queued','blocked') THEN 1 ELSE 0 END) AS unanswered,
+                  (SELECT body FROM outbox_items x WHERE x.theme_id = t.id ORDER BY x.created_at DESC LIMIT 1) AS latest_body,
+                  (SELECT MIN(created_at) FROM outbox_items y WHERE y.theme_id = t.id AND y.status IN ('queued','blocked')) AS oldest_at
+           FROM themes t LEFT JOIN outbox_items i ON i.theme_id = t.id
+           GROUP BY t.id ORDER BY t.priority"""
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["label"] = THEME_LABELS.get(item["slug"], item["name"])
+        result.append(item)
+    return result
+
+
+def _outbox(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT i.id, i.body, i.status, i.priority, i.created_at, i.order_id,
+                  t.slug AS theme, c.name AS customer, c.phone_e164 AS phone,
+                  o.number AS order_number
+           FROM outbox_items i
+           JOIN themes t ON t.id = i.theme_id
+           JOIN customers c ON c.id = i.customer_id
+           LEFT JOIN orders o ON o.id = i.order_id
+           ORDER BY i.created_at DESC LIMIT 200"""
+    ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item["theme_label"] = THEME_LABELS.get(item["theme"], item["theme"])
+        item["status_label"] = OUTBOX_LABELS.get(item["status"], item["status"])
+        result.append(item)
+    return result
+
+
+def _catalog(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    categories = conn.execute("SELECT id, name, sort FROM categories ORDER BY sort").fetchall()
+    result = []
+    for category in categories:
+        items = conn.execute(
+            """SELECT i.name, i.price_cents, i.description, i.active, s.name AS station
+               FROM items i LEFT JOIN stations s ON s.id = i.station_id
+               WHERE i.category_id = ? ORDER BY i.sort, i.name""",
+            (category["id"],),
+        ).fetchall()
+        result.append(
+            {
+                "id": category["id"],
+                "name": category["name"],
+                "items": [dict(item) for item in items],
+            }
+        )
+    return result
+
+
+def _activity(orders: list[dict[str, Any]], messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    feed: list[dict[str, Any]] = []
+    for order in orders[:20]:
+        feed.append(
+            {
+                "kind": "order",
+                "title": f"Pedido #{order['number']}",
+                "detail": f"{order['customer']} · {STATUS_LABELS.get(order['status'], order['status'])}",
+                "at": order["created_at"],
+            }
+        )
+    for message in messages[:20]:
+        feed.append(
+            {
+                "kind": "message",
+                "title": f"{message['theme_label']} · {message['customer']}",
+                "detail": message["body"][:90],
+                "at": message["created_at"],
+            }
+        )
+    feed.sort(key=lambda entry: entry["at"], reverse=True)
+    return feed[:14]
+
+
+def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
+    policy = get_policy(conn)
+    orders = _orders(conn, policy.mode)
+    themes = _themes(conn)
+    messages = _outbox(conn)
+    catalog = _catalog(conn)
+    start = _today_start()
+
+    today = conn.execute(
+        "SELECT COUNT(*) AS n FROM orders WHERE created_at >= ?", (start,)
+    ).fetchone()
+    paid_today = conn.execute(
+        f"""SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS total
+            FROM orders WHERE created_at >= ? AND status IN ({','.join('?' * len(PAID_STATUSES))})""",
+        (start, *PAID_STATUSES),
+    ).fetchone()
+    awaiting = conn.execute(
+        "SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS total FROM orders WHERE status = 'awaiting_payment'"
+    ).fetchone()
+    in_production = conn.execute(
+        "SELECT COUNT(*) AS n FROM orders WHERE status IN ('dispatched','in_production')"
+    ).fetchone()
+    unanswered = sum(1 for message in messages if message["status"] in ("queued", "blocked"))
+    oldest = min(
+        (message["created_at"] for message in messages if message["status"] in ("queued", "blocked")),
+        default=None,
+    )
+
+    total_orders = conn.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"]
+    seed_orders = conn.execute("SELECT COUNT(*) AS n FROM orders WHERE created_by = 'seed'").fetchone()["n"]
+    schema = conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()["v"]
+
+    pipeline = []
+    for status in ORDER_STATUSES:
+        count = sum(1 for order in orders if order["status"] == status)
+        pipeline.append({"status": status, "label": STATUS_LABELS[status], "count": count})
+
+    charges = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, status, amount_cents, created_at, copy_paste FROM payment_charges ORDER BY created_at DESC LIMIT 20"
+        )
+    ]
+
+    return {
+        "product": PRODUCT_NAME,
+        "version": PRODUCT_VERSION,
+        "demo": total_orders > 0 and total_orders == seed_orders,
+        "store": {"name": "Restaurante do Joao"},
+        "db": {"path": str(DB_PATH), "schema_version": schema},
+        "metrics": {
+            "today_orders": today["n"],
+            "today_revenue_cents": paid_today["total"],
+            "average_ticket_cents": (paid_today["total"] // paid_today["n"]) if paid_today["n"] else 0,
+            "in_production": in_production["n"],
+            "awaiting_payment": awaiting["n"],
+            "awaiting_value_cents": awaiting["total"],
+            "unanswered": unanswered,
+            "oldest_unanswered_at": oldest,
+        },
+        "pipeline": pipeline,
+        "orders": orders,
+        "themes": themes,
+        "outbox": messages,
+        "catalog": catalog,
+        "payments": {
+            "policy": snapshot(conn),
+            "charges": charges,
+        },
+        "activity": _activity(orders, messages),
+        "generated_at": _now(),
+    }
+
+
+# ── demonstração ────────────────────────────────────────────────────────────
+CATALOG = {
+    "stations": [("st_cozinha", "Cozinha", "cozinha"), ("st_bar", "Bar", "bar"), ("st_expedicao", "Expedição", "expedicao")],
+    "categories": [
+        ("cat_burgers", "Hambúrgueres"),
+        ("cat_pizzas", "Pizzas"),
+        ("cat_japonesa", "Japonesa"),
+        ("cat_bebidas", "Bebidas"),
+        ("cat_sobremesas", "Sobremesas"),
+    ],
+    "items": [
+        ("it_xburger", "cat_burgers", "X-Burguer", 1890, "Pão brioche, carne 160g, cheddar e bacon", "st_cozinha"),
+        ("it_batata", "cat_burgers", "Batata grande", 1200, "Porção com cheddar e bacon", "st_cozinha"),
+        ("it_combo", "cat_burgers", "Combo casal", 6900, "2 burgers + 2 batatas + 2 refrigerantes", "st_cozinha"),
+        ("it_marguerita", "cat_pizzas", "Pizza marguerita", 4200, "Molho, muçarela e manjericão", "st_cozinha"),
+        ("it_calabresa", "cat_pizzas", "Pizza calabresa", 4600, "Calabresa, cebola e orégano", "st_cozinha"),
+        ("it_yakisoba", "cat_japonesa", "Yakisoba", 3200, "Macarrão, legumes e frango", "st_cozinha"),
+        ("it_sushi", "cat_japonesa", "Combinado 20 peças", 8800, "Seleção do chef", "st_cozinha"),
+        ("it_coca", "cat_bebidas", "Coca-Cola 350ml", 700, "Lata", "st_bar"),
+        ("it_suco", "cat_bebidas", "Suco de laranja 500ml", 900, "Natural", "st_bar"),
+        ("it_acai", "cat_sobremesas", "Açaí 500ml", 2400, "Com granola e banana", "st_cozinha"),
+        ("it_pudim", "cat_sobremesas", "Pudim", 1200, "Fatia", "st_cozinha"),
+    ],
+}
+
+
+def _insert_catalog(conn: sqlite3.Connection) -> None:
+    now = _now()
+    for station_id, name, slug in CATALOG["stations"]:
+        conn.execute(
+            "INSERT INTO stations (id, name, slug, kind, active, sort, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?, ?)",
+            (station_id, name, slug, "kitchen" if slug != "bar" else "bar", now, now),
+        )
+    for index, (category_id, name) in enumerate(CATALOG["categories"]):
+        conn.execute(
+            "INSERT INTO categories (id, name, slug, sort, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            (category_id, name, category_id, index, now, now),
+        )
+    for index, (item_id, category_id, name, price, description, station_id) in enumerate(CATALOG["items"]):
+        conn.execute(
+            """INSERT INTO items (id, category_id, name, description, price_cents, station_id, active, sort, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)""",
+            (item_id, category_id, name, description, price, station_id, index, now, now),
+        )
+
+
+DEMO = [
+    ("Maria Souza", "+55 21 98888-1111", "panel", "draft", 2, [("Pizza marguerita", 4200, 1)], 0),
+    ("Joao Silva", "+55 11 99999-0000", "whatsapp", "awaiting_payment", 8, [("X-Burguer", 1890, 2), ("Batata grande", 1200, 1)], 500),
+    ("Maria Souza", "+55 21 98888-1111", "whatsapp", "paid_confirmed", 18, [("Yakisoba", 3200, 1)], 700),
+    ("Joao Silva", "+55 11 99999-0000", "qr", "in_production", 32, [("Combo casal", 6900, 1)], 800),
+    ("Maria Souza", "+55 21 98888-1111", "whatsapp", "ready", 45, [("Açaí 500ml", 2400, 1)], 500),
+    ("Joao Silva", "+55 11 99999-0000", "whatsapp", "out_for_delivery", 62, [("Combinado 20 peças", 8800, 1)], 900),
+    ("Maria Souza", "+55 21 98888-1111", "panel", "delivered", 95, [("X-Burguer", 1890, 1), ("Coca-Cola 350ml", 700, 1)], 500),
+    ("Joao Silva", "+55 11 99999-0000", "phone", "canceled", 120, [("Pizza calabresa", 4600, 1)], 0),
+]
+
+
+def _advance(conn: sqlite3.Connection, order: dict[str, Any], target: str) -> None:
+    if target == "draft":
+        return
+    if target == "canceled":
+        transition_order(conn, order["id"], "canceled", actor="human", actor_ref="admin")
+        return
+    transition_order(conn, order["id"], "quoted", actor="human")
+    if target == "quoted":
+        return
+    transition_order(conn, order["id"], "awaiting_payment", actor="human")
+    if target == "awaiting_payment":
+        return
+    confirm_payment(
+        conn,
+        order["id"],
+        amount_cents=order["total_cents"],
+        method="pix_static",
+        actor="human",
+        actor_ref="admin",
+        source="admin_declaration",
+        payload_hash="demo",
+    )
+    if target == "paid_confirmed":
+        return
+    for step in ("dispatched", "in_production", "ready", "out_for_delivery", "delivered"):
+        transition_order(conn, order["id"], step, actor="human")  # type: ignore[arg-type]
+        if step == target:
+            return
+
+
+def seed_demo(conn: sqlite3.Connection) -> dict[str, Any]:
+    now = _now()
+    _insert_catalog(conn)
+    customers: dict[str, dict[str, Any]] = {}
+    for name, phone, *_ in DEMO:
+        if name not in customers:
+            customers[name] = outbox.ensure_customer(conn, phone, name)
+
+    created = []
+    for name, phone, channel, status, ago, items, fee in DEMO:
+        order = create_order(
+            conn,
+            customer_id=customers[name]["id"],
+            channel=channel,
+            items=[{"name": item, "unit_price_cents": price, "qty": qty} for item, price, qty in items],
+            delivery_fee_cents=fee,
+            created_by="seed",
+        )
+        _advance(conn, order, status)
+        created_at = now - ago * 60_000
+        conn.execute(
+            "UPDATE orders SET created_at = ?, updated_at = ? WHERE id = ?",
+            (created_at, created_at, order["id"]),
+        )
+        created.append((order, status, created_at))
+
+    by_status = {status: order for order, status, _ in created}
+    joao = customers["Joao Silva"]["id"]
+    maria = customers["Maria Souza"]["id"]
+
+    messages = [
+        ("pagamento", by_status["awaiting_payment"], joao, "Oi, Joao! Pode enviar o comprovante do Pix?", 5, "queued"),
+        ("producao", by_status["paid_confirmed"], maria, "Pagamento confirmado! Seu pedido entrou na cozinha.", 16, "queued"),
+        ("entrega", by_status["ready"], maria, "Seu pedido esta pronto. Ja vamos despachar.", 12, "queued"),
+        ("suporte", None, joao, "Oi! Podemos ajudar com alguma coisa?", 30, "blocked"),
+        ("pedido", by_status["draft"], maria, "Vi que voce comecou um pedido. Quer ajuda para finalizar?", 40, "sent"),
+        ("posvenda", by_status["delivered"], maria, "Como foi seu pedido? Sua opiniao ajuda muito.", 80, "sent"),
+    ]
+    for theme, order, customer_id, body, ago, status in messages:
+        item = outbox.enqueue(
+            conn,
+            theme=theme,
+            customer_id=customer_id,
+            order_id=order["id"] if order else None,
+            body=body,
+        )
+        if status in ("sent", "blocked"):
+            outbox.mark_inserting(conn, item["id"], actor="human")
+            if status == "sent":
+                outbox.mark_inserted(conn, item["id"], actor="human")
+                outbox.mark_sent(conn, item["id"], "manual", actor="human")
+            else:
+                outbox.mark_blocked(conn, item["id"], "composer_not_empty", actor="human")
+        created_at = now - ago * 60_000
+        conn.execute(
+            "UPDATE outbox_items SET created_at = ?, updated_at = ? WHERE id = ?",
+            (created_at, created_at, item["id"]),
+        )
+
+    return {"seeded": True, "orders": len(DEMO), "messages": len(messages)}
+
+
+def reset_demo(conn: sqlite3.Connection) -> dict[str, Any]:
+    real = conn.execute("SELECT COUNT(*) AS n FROM orders WHERE created_by <> 'seed'").fetchone()["n"]
+    if real:
+        raise DemoError("o banco tem pedidos reais; a demonstração não sobrescreve operação")
+    with transaction(conn):
+        for table in (
+            "payment_events",
+            "payment_charges",
+            "outbox_events",
+            "outbox_items",
+            "order_events",
+            "payments",
+            "order_items",
+            "orders",
+            "whatsapp_threads",
+            "customers",
+            "item_tags",
+            "availability",
+            "item_modifier_groups",
+            "modifiers",
+            "modifier_groups",
+            "items",
+            "categories",
+            "stations",
+        ):
+            conn.execute(f"DELETE FROM {table}")
+    return seed_demo(conn)
+
+
+# ── ações ───────────────────────────────────────────────────────────────────
+def _transition(conn: sqlite3.Connection, order_id: str, target: str) -> dict[str, Any]:
+    if target == "paid_confirmed":
+        raise ValueError("confirme o pagamento pela ação de pagamento")
+    order = transition_order(conn, order_id, target, actor="human")  # type: ignore[arg-type]
+    return {"ok": True, "status": order["status"]}
+
+
+def _confirm(conn: sqlite3.Connection, order_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    declared_by = str(body.get("declared_by") or "admin")
+    declaration = str(body.get("declaration") or "Pagamento confirmado pelo administrador.")
+    order = payments.declare_paid(conn, order_id, declared_by=declared_by, declaration=declaration)
+    return {"ok": True, "status": order["status"]}
+
+
+def _charge(conn: sqlite3.Connection, order_id: str) -> dict[str, Any]:
+    charge = payments.create_charge(conn, order_id)
+    return {"ok": True, "charge": charge}
+
+
+def _refresh_charge(conn: sqlite3.Connection, charge_id: str) -> dict[str, Any]:
+    charge = payments.refresh_charge(conn, charge_id)
+    return {"ok": True, "charge": charge}
+
+
+def _prepare(conn: sqlite3.Connection, item_id: str) -> dict[str, Any]:
+    outbox.mark_inserting(conn, item_id, actor="human")
+    item = outbox.mark_inserted(conn, item_id, actor="human")
+    return {"ok": True, "status": item["status"], "body": item["body"]}
+
+
+def _sent(conn: sqlite3.Connection, item_id: str) -> dict[str, Any]:
+    item = outbox.mark_sent(conn, item_id, "manual", actor="human")
+    return {"ok": True, "status": item["status"]}
+
+
+def _cancel_message(conn: sqlite3.Connection, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    item = outbox.cancel_item(conn, item_id, str(body.get("reason") or "descartada pelo operador"), actor="human")
+    return {"ok": True, "status": item["status"]}
+
+
+def _set_policy(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
+    mode = str(body.get("mode") or "manual")
+    allow = body.get("allow_admin_declaration")
+    admins = body.get("admin_ids")
+    policy = set_policy(
+        conn,
+        mode=mode,
+        allow_admin_declaration=None if allow is None else bool(allow),
+        admin_ids=list(admins) if isinstance(admins, list) else None,
+    )
+    return {"ok": True, "mode": policy.mode, "allow_admin_declaration": policy.allow_admin_declaration}
+
+
+def _set_mp(conn: sqlite3.Connection, body: dict[str, Any]) -> dict[str, Any]:
+    token = str(body.get("access_token") or "")
+    policy = configure_mercadopago(conn, access_token=token, sandbox=bool(body.get("sandbox")))
+    return {"ok": True, "configured": policy.mp_configured, "hint": policy.mp_hint}
+
+
+# ── HTTP ────────────────────────────────────────────────────────────────────
+class Handler(BaseHTTPRequestHandler):
+    server_version = "anota.aqui/0.2"
+
+    def _json(self, status: int, payload: Any) -> None:
+        body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _file(self, name: str, content_type: str) -> None:
+        path = HERE / name
+        if not path.exists():
+            self._json(404, {"error": f"arquivo ausente: {name}"})
+            return
+        body = path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path in ("/", "/index.html"):
+            self._file("index.html", "text/html; charset=utf-8")
+            return
+        if self.path == "/app.css":
+            self._file("app.css", "text/css; charset=utf-8")
+            return
+        if self.path == "/app.js":
+            self._file("app.js", "application/javascript; charset=utf-8")
+            return
+        if self.path == "/api/app":
+            conn = _conn()
+            try:
+                self._json(200, app_data(conn))
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"error": str(error)})
+            finally:
+                conn.close()
+            return
+        if self.path == "/health":
+            self._json(200, {"ok": True})
+            return
+        self._json(404, {"error": "not found"})
+
+    def _body(self) -> dict[str, Any]:
+        size = int(self.headers.get("Content-Length") or 0)
+        if not size:
+            return {}
+        try:
+            return json.loads(self.rfile.read(size).decode("utf-8"))
+        except json.JSONDecodeError:
+            return {}
+
+    def do_POST(self) -> None:  # noqa: N802
+        conn = _conn()
+        try:
+            body = self._body()
+            path = self.path
+
+            if path == "/api/seed":
+                self._json(200, seed_demo(conn))
+                return
+            if path == "/api/demo/reset":
+                self._json(200, reset_demo(conn))
+                return
+            if path == "/api/payment/policy":
+                self._json(200, _set_policy(conn, body))
+                return
+            if path == "/api/payment/mp":
+                self._json(200, _set_mp(conn, body))
+                return
+
+            match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge)", path)
+            if match:
+                order_id, action = match.groups()
+                if action == "transition":
+                    self._json(200, _transition(conn, order_id, str(body.get("to") or "")))
+                elif action == "confirm":
+                    self._json(200, _confirm(conn, order_id, body))
+                else:
+                    self._json(200, _charge(conn, order_id))
+                return
+
+            match = re.fullmatch(r"/api/charges/([^/]+)/refresh", path)
+            if match:
+                self._json(200, _refresh_charge(conn, match.group(1)))
+                return
+
+            match = re.fullmatch(r"/api/outbox/([^/]+)/(prepare|sent|cancel)", path)
+            if match:
+                item_id, action = match.groups()
+                if action == "prepare":
+                    self._json(200, _prepare(conn, item_id))
+                elif action == "sent":
+                    self._json(200, _sent(conn, item_id))
+                else:
+                    self._json(200, _cancel_message(conn, item_id, body))
+                return
+
+            self._json(404, {"error": "not found"})
+        except DemoError as error:
+            self._json(409, {"error": str(error)})
+        except (PaymentPolicyError, OrderTransitionError, ValueError, outbox.OutboxError) as error:
+            self._json(400, {"error": str(error)})
+        except Exception as error:  # noqa: BLE001
+            self._json(500, {"error": f"{type(error).__name__}: {error}"})
+        finally:
+            conn.close()
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="console local do anota.aqui")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--db", type=Path, default=None)
+    parser.add_argument("--open", action="store_true")
+    args = parser.parse_args()
+
+    global DB_PATH
+    if args.db is not None:
+        DB_PATH = args.db
+    ensure_parent(DB_PATH)
+    conn = _conn()
+    conn.close()
+
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    url = f"http://{args.host}:{args.port}"
+    print(f"anota.aqui console em {url}")
+    print(f"banco: {DB_PATH}")
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

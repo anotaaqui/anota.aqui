@@ -154,6 +154,141 @@
       }
     },
     {
+      "name": "payments.status",
+      "description": "Mostra o estado de pagamento do pedido, o modo ativo e a cobrança pendente.",
+      "sideEffects": "read",
+      "exposedToAgent": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id"],
+        "properties": { "order_id": { "type": "string" } }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["order_id", "order_status", "payment_status", "mode"],
+        "properties": {
+          "order_id": { "type": "string" },
+          "order_status": { "type": "string" },
+          "payment_status": { "type": "string" },
+          "mode": { "type": "string", "enum": ["manual", "mercadopago"] },
+          "declaration_allowed": { "type": "boolean" },
+          "charge": { "type": ["object", "null"] }
+        }
+      }
+    },
+    {
+      "name": "payments.declare_paid",
+      "description": "Registra a declaração de pagamento feita pelo administrador. Só existe no modo manual com declaração habilitada; desaparece no Mercado Pago.",
+      "sideEffects": "write",
+      "exposedToAgent": true,
+      "availableWhen": "admin_declaration",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id", "declared_by", "declaration"],
+        "properties": {
+          "order_id": { "type": "string" },
+          "declared_by": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "declaration": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "run_id": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["order_id", "status", "payment_status"],
+        "properties": {
+          "order_id": { "type": "string" },
+          "status": { "type": "string" },
+          "payment_status": { "type": "string" }
+        }
+      }
+    },
+    {
+      "name": "payments.create_charge",
+      "description": "OPERADOR. Gera cobrança Pix no Mercado Pago e devolve copia-e-cola e QR.",
+      "sideEffects": "write",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["order_id"],
+        "properties": { "order_id": { "type": "string" } }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["charge_id", "provider", "status"],
+        "properties": {
+          "charge_id": { "type": "string" },
+          "provider": { "type": "string" },
+          "status": { "type": "string" },
+          "copy_paste": { "type": ["string", "null"] },
+          "qr_image": { "type": ["string", "null"] },
+          "expires_at": { "type": ["integer", "null"] }
+        }
+      }
+    },
+    {
+      "name": "payments.refresh_charge",
+      "description": "OPERADOR. Consulta o Mercado Pago agora e aplica o resultado (confirma, expira ou sinaliza divergência).",
+      "sideEffects": "write",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["charge_id"],
+        "properties": { "charge_id": { "type": "string" } }
+      }
+    },
+    {
+      "name": "payments.set_policy",
+      "description": "ADMIN. Define o modo de confirmação e a permissão de declaração do administrador.",
+      "sideEffects": "write",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode"],
+        "properties": {
+          "mode": { "type": "string", "enum": ["manual", "mercadopago"] },
+          "allow_admin_declaration": { "type": "boolean" },
+          "admin_ids": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["mode", "allow_admin_declaration"],
+        "properties": {
+          "mode": { "type": "string" },
+          "allow_admin_declaration": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "name": "payments.configure_mercadopago",
+      "description": "ADMIN. Guarda o Access Token do Mercado Pago cifrado. O token nunca é devolvido.",
+      "sideEffects": "write",
+      "exposedToAgent": false,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["access_token"],
+        "properties": {
+          "access_token": { "type": "string", "minLength": 10 },
+          "sandbox": { "type": "boolean", "default": false }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": ["configured", "hint"],
+        "properties": {
+          "configured": { "type": "boolean" },
+          "hint": { "type": "string" },
+          "sandbox": { "type": "boolean" }
+        }
+      }
+    },
+    {
       "name": "whatsapp.compose",
       "description": "OPERADOR. Copia e insere no campo da conversa. Nunca envia. Requer gesto humano na extensão.",
       "sideEffects": "ui",

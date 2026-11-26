@@ -142,6 +142,15 @@ def check_contracts() -> None:
             elif exposed and name.startswith("whatsapp."):
                 fail(f"{path.name}:{name}: ferramenta de operador exposta ao agente")
 
+            available = tool.get("availableWhen")
+            if available is not None:
+                if available != "admin_declaration":
+                    fail(f"{path.name}:{name}: availableWhen desconhecido: {available}")
+                if name != "payments.declare_paid":
+                    fail(f"{path.name}:{name}: availableWhen só é válido em payments.declare_paid")
+                if exposed is not True:
+                    fail(f"{path.name}:{name}: availableWhen exige exposedToAgent=true")
+
             if jsonschema:
                 try:
                     jsonschema.Draft202012Validator.check_schema(schema)

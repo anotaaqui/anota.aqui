@@ -20,8 +20,10 @@ OrderStatus = Literal[
     "refunded",
 ]
 
-Actor = Literal["human", "agent", "system"]
+Actor = Literal["human", "agent", "system", "provider"]
 PaymentStatus = Literal["pending", "confirmed", "refunded"]
+PaymentSource = Literal["mercadopago_poll", "admin_declaration", "manual"]
+
 TransitionCode = Literal[
     "ok",
     "invalid_transition",
@@ -29,6 +31,8 @@ TransitionCode = Literal[
     "payment_not_confirmed",
     "terminal_state",
     "same_status",
+    "unverified_payment",
+    "amount_mismatch",
 ]
 
 ORDER_STATUSES: tuple[OrderStatus, ...] = (
@@ -63,8 +67,15 @@ TRANSITIONS: dict[OrderStatus, tuple[OrderStatus, ...]] = {
 
 TERMINAL_STATUSES: frozenset[OrderStatus] = frozenset({"canceled", "refunded"})
 
-# Dinheiro só se move com humano no circuito.
-HUMAN_ONLY: frozenset[OrderStatus] = frozenset({"paid_confirmed", "canceled", "refunded"})
+# Só humano cancela ou estorna. `paid_confirmed` tem regra própria abaixo.
+HUMAN_ONLY: frozenset[OrderStatus] = frozenset({"canceled", "refunded"})
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentEvidence:
+    source: PaymentSource
+    verified: bool
+    amount_cents: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +83,8 @@ class OrderContext:
     status: OrderStatus
     payment_status: PaymentStatus
     actor: Actor
+    evidence: PaymentEvidence | None = None
+    expected_total_cents: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,10 +112,26 @@ def can_transition(context: OrderContext, target: OrderStatus) -> TransitionResu
         return TransitionResult(False, "terminal_state")
     if target not in TRANSITIONS[context.status]:
         return TransitionResult(False, "invalid_transition")
+
     if target in HUMAN_ONLY and context.actor != "human":
         return TransitionResult(False, "requires_human")
+
+    if target == "paid_confirmed":
+        if context.actor == "provider":
+            evidence = context.evidence
+            if evidence is None or not evidence.verified:
+                return TransitionResult(False, "unverified_payment")
+            if (
+                context.expected_total_cents is not None
+                and evidence.amount_cents != context.expected_total_cents
+            ):
+                return TransitionResult(False, "amount_mismatch")
+        elif context.actor != "human":
+            return TransitionResult(False, "requires_human")
+
     if target == "dispatched" and context.payment_status != "confirmed":
         return TransitionResult(False, "payment_not_confirmed")
+
     return TransitionResult(True, "ok")
 
 

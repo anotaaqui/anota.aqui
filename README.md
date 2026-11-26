@@ -62,4 +62,9 @@ python tools/check-invariants.py
 
 ## Estado
 
-F1 concluído em TypeScript (congelado em `v0.1.0-dev.4`) e **em migração para Python** (ADR 0011) para facilitar supervisão e evolução. O domínio puro já tem paridade: 28 testes verdes em `python/`.
+`v0.2.0-dev.1`: console do produto funcionando com Pedidos, Cozinha (KDS), Mensagens, Cardápio, Pagamentos e Ajustes. Pagamentos com Mercado Pago e declaração do administrador; servidor MCP em Python. O TS está congelado em `v0.1.0-dev.4`.
+
+```powershell
+cd python
+python -m anota_core.web.server --port 8790
+```

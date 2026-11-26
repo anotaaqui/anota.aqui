@@ -11,6 +11,7 @@ interface ToolContract {
   inputSchema: unknown;
   sideEffects: string;
   exposedToAgent: boolean;
+  availableWhen?: string;
 }
 
 /**
@@ -37,6 +38,7 @@ export function renderAgentTools(): string {
       description: tool.description,
       inputSchema: tool.inputSchema,
       sideEffects: tool.sideEffects,
+      ...(tool.availableWhen ? { availableWhen: tool.availableWhen } : {}),
     }));
 
   return [

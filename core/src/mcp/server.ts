@@ -159,7 +159,7 @@ export function handleRequest(db: Database, request: JsonRpcRequest): JsonRpcRes
 
     case "tools/list":
       return ok(id, {
-        tools: AGENT_TOOLS.map((tool) => ({
+        tools: AGENT_TOOLS.filter((tool) => Boolean(HANDLERS[tool.name])).map((tool) => ({
           name: tool.name,
           description: tool.description,
           inputSchema: tool.inputSchema,

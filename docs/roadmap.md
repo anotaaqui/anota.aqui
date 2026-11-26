@@ -4,10 +4,22 @@
 
 - [x] ADR 0011 e congelamento do TS em `v0.1.0-dev.4`
 - [x] Domínio puro portado (IDs, dinheiro, FSM) — 28 testes verdes
-- [ ] Banco, migrações e repositórios
-- [ ] Serviço de composição, MCP e native host
+- [x] Banco, migrações e repositórios (pedidos, caixa de saída)
+- [x] Pagamentos (Mercado Pago + declaração do administrador)
+- [x] Servidor MCP em Python (caixa de saída, clientes, temas, pagamentos)
+- [ ] Native host em Python
 - [ ] Empacotamento (PyInstaller) e instalador sem Bun
 - [ ] Remover TS após paridade e taguear `v0.2.0`
+
+## Pagamentos
+
+- [x] Política manual/MP com regra dura no banco
+- [x] Declaração do administrador exposta à LLM só quando permitida
+- [x] Adaptador Mercado Pago com polling e idempotência
+- [x] Console local do produto (Pedidos, Cozinha, Mensagens, Cardápio, Pagamentos)
+- [ ] UI de configuração e cobrança na extensão
+- [ ] Cobrança Pix estática para o modo manual
+- [ ] Webhook (fora do MVP)
 
 ## F0 — Spikes (em andamento)
 

@@ -5,6 +5,19 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.1] - 2026-11-26
+
+### Adicionado
+- **Pagamentos**: modo `manual` (declaração do administrador) e `mercadopago` (confirmação automática), com `CHECK` no banco que desliga a declaração no Mercado Pago.
+- `payments.declare_paid` exposta ao agente apenas no modo manual com declaração habilitada; desaparece de `tools/list` no Mercado Pago.
+- FSM com ator `provider` e evidência verificada (valor exato); `agent` nunca confirma.
+- Adaptador Mercado Pago: criação de Pix, polling, idempotência, expiração de 30 min e detecção de divergência de valor.
+- Credencial do Mercado Pago cifrada com DPAPI e nunca devolvida.
+- Migração `002_payments.sql`: `payment_settings`, `payment_charges`, `payment_events` e rebuild de `order_events` para aceitar `provider`.
+- **Servidor MCP em Python** (stdio) com caixa de saída, clientes, temas e pagamentos; filtro de tools por política.
+- **Console local do produto** (`python -m anota_core.web.server`): Visão geral, Pedidos, Cozinha (KDS), Mensagens, Cardápio, Pagamentos e Ajustes, com ações reais e demonstração.
+- 43 testes Python verdes.
+
 ## [0.1.0-dev.4] - 2026-11-26
 
 ### Adicionado

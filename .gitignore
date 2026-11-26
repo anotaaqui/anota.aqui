@@ -31,3 +31,11 @@ Thumbs.db
 
 # opencode
 .opencode/
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
