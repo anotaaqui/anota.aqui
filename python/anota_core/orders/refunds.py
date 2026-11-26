@@ -13,6 +13,7 @@ from typing import Any
 from ..ids import uuid7
 from ..money import cents_to_brl
 from ..outbox import repo as outbox
+from ..whatsapp import flow
 from .repo import get_order, transition_order
 
 
@@ -22,6 +23,16 @@ class RefundError(RuntimeError):
 
 def _now() -> int:
     return int(time.time() * 1000)
+
+
+def _start_retention(conn: sqlite3.Connection, customer_id: str) -> None:
+    row = conn.execute(
+        """SELECT id FROM whatsapp_threads WHERE customer_id = ?
+           ORDER BY updated_at DESC LIMIT 1""",
+        (customer_id,),
+    ).fetchone()
+    if row is not None:
+        flow.start_retention(conn, row["id"])
 
 
 def cancel_order(
@@ -49,10 +60,7 @@ def cancel_order(
     )
     message_id = None
     if notify:
-        body = f"Pedido #{updated['number']} cancelado."
-        if reason:
-            body += f"\nMotivo: {reason}."
-        body += "\nSe você já fez o pagamento, a devolução será feita manualmente."
+        body = flow.RETENTION_MESSAGE
         item = outbox.enqueue(
             conn,
             theme="suporte",
@@ -64,6 +72,7 @@ def cancel_order(
             actor="human",
         )
         message_id = item["id"]
+    _start_retention(conn, updated["customer_id"])
 
     return {"status": updated["status"], "message_id": message_id}
 
@@ -128,5 +137,6 @@ def refund_order(
             actor="human",
         )
         message_id = item["id"]
+    _start_retention(conn, updated["customer_id"])
 
     return {"status": "refunded", "message_id": message_id}

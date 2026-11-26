@@ -25,7 +25,7 @@ from ..orders.timing import delivery_estimate
 from ..outbox import repo as outbox
 from ..payments.settings import snapshot as payment_snapshot
 from ..paths import resolve_db_path
-from . import composer, contacts
+from . import composer, contacts, flow
 from . import settings as auto_settings
 
 GREETING_RE = re.compile(
@@ -77,6 +77,13 @@ COMPLAINT_WORDS = (
 )
 THANKS_WORDS = ("obrigad", "valeu", "agradec")
 QUESTION_WORDS = ("como", "qual", "quando", "onde", "quanto", "tem ")
+CANCEL_WORDS = (
+    "cancela",
+    "cancelar",
+    "desisti",
+    "nao quero mais o pedido",
+    "nao quero esse pedido",
+)
 
 STATUS_LABELS = {
     "draft": "em rascunho",
@@ -114,8 +121,11 @@ def classify(text: str) -> dict[str, Any]:
     has_complaint = any(word in value for word in COMPLAINT_WORDS)
     has_thanks = any(word in value for word in THANKS_WORDS)
     has_question = "?" in value or any(word in value for word in QUESTION_WORDS)
+    has_cancel = any(word in value for word in CANCEL_WORDS)
 
-    if GREETING_RE.match(value) and len(value) <= 48 and not (has_order or has_payment):
+    if has_cancel:
+        kind = "cancellation"
+    elif GREETING_RE.match(value) and len(value) <= 48 and not (has_order or has_payment):
         kind = "greeting"
     elif has_payment:
         kind = "payment"
@@ -215,6 +225,8 @@ def heuristic_reply(
         return f"Olá, {name}! O que você quer pedir hoje?"
     if kind == "payment":
         return _payment_text(conn, customer["id"])
+    if kind == "cancellation":
+        return flow.RETENTION_MESSAGE
     if kind == "complaint":
         return "Sinto muito por isso. Vou verificar seu pedido e já te respondo."
     if kind == "thanks":
@@ -338,6 +350,8 @@ def generate(
     kind = classify(text)["kind"]
     if kind == "other":
         return None, kind
+    if kind == "cancellation":
+        return heuristic_reply(conn, customer, text, kind), kind
     if mode == "llm" and kind != "greeting":
         try:
             body = _llm_reply(conn, thread_id, customer)
@@ -362,6 +376,8 @@ def _process(
         return None
     if contacts.get_kind(conn, customer["id"]) in ("supplier", "other"):
         return None
+    if flow.state(conn, thread_id) == "closed":
+        return None
     try:
         conn.execute(
             """INSERT INTO auto_reply_log
@@ -372,7 +388,24 @@ def _process(
     except sqlite3.IntegrityError:
         return None
 
-    reply, kind = generate(conn, thread_id, text, mode=selected)
+    kind = classify(text)["kind"]
+    flow_state = flow.state(conn, thread_id)
+    reply = None
+    if flow_state == "retention" and kind != "cancellation":
+        decision = flow.classify_retention(text)
+        if decision == "reject":
+            flow.close(conn, thread_id)
+            kind = "retention_closed"
+            reply = flow.CLOSED_MESSAGE
+        else:
+            flow.clear(conn, thread_id)
+            if decision == "accept" and kind == "other":
+                kind = "retention_accept"
+                reply = (
+                    "Claro! Me diga o que você quer pedir ou o que quer ajustar no pedido."
+                )
+    if reply is None:
+        reply, kind = generate(conn, thread_id, text, mode=selected)
     if not reply:
         conn.execute(
             "UPDATE auto_reply_log SET kind = ?, status = 'skipped' WHERE message_id = ?",

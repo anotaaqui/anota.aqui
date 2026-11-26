@@ -23,6 +23,36 @@ from .repo import create_order, transition_order
 
 EDITABLE_STATUSES = ("draft", "quoted", "awaiting_payment")
 TERMINAL_STATUSES = ("delivered", "picked_up", "canceled", "refunded")
+BROWSE_HINTS = (
+    "quero ver",
+    "quero saber",
+    "quais as opcoes",
+    "todas as opcoes",
+    "todos as opcoes",
+    "mais opcoes",
+    "o que tem",
+    "quanto custa",
+    "qual o preco",
+    "precos",
+    "cardapio",
+    "me mostra",
+    "me mostre",
+    "quero todos",
+    "quero todas",
+)
+COMMIT_HINTS = (
+    "quero pedir",
+    "vou querer",
+    "pode mandar",
+    "manda",
+    "me ve",
+    "quero uma",
+    "quero duas",
+    "quero 1",
+    "quero 2",
+    "quero 3",
+)
+CANCEL_HINTS = ("cancela", "cancelar", "desisti", "nao quero mais o pedido")
 ORDER_HINTS = (
     "pedido",
     "quero",
@@ -347,6 +377,12 @@ def auto_create(conn: sqlite3.Connection, thread_id: str, texts: list[str]) -> d
         for text in texts
     )
     if not any(hint in normalized for hint in ORDER_HINTS):
+        return None
+    if any(hint in normalized for hint in CANCEL_HINTS):
+        return None
+    if any(hint in normalized for hint in BROWSE_HINTS) and not any(
+        hint in normalized for hint in COMMIT_HINTS
+    ):
         return None
 
     proposal = detect(conn, thread_id)

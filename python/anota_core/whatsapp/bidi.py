@@ -25,9 +25,10 @@ except ImportError:  # pragma: no cover - ambiente sem a dependência
 from ..db import open_db, transaction
 from ..orders import address_intent
 from ..orders import ai as orders_ai
+from ..orders import cancel_intent
 from ..orders import discount_intent
 from ..orders import payment_intent
-from . import auto_reply, autosend, composer, inbound
+from . import auto_reply, autosend, composer, inbound, scanner
 
 _ws_lock = threading.RLock()
 _active_ws: Any = None
@@ -173,6 +174,191 @@ def _whatsapp_context(ws: Any) -> str | None:
     return None
 
 
+def _create_whatsapp_context(ws: Any) -> str | None:
+    response = _send(
+        ws,
+        _next_request_id(),
+        "browsingContext.create",
+        {"type": "tab"},
+    )
+    context = (response.get("result") or {}).get("context") or response.get("context")
+    if not context:
+        return None
+    _send(
+        ws,
+        _next_request_id(),
+        "browsingContext.navigate",
+        {"context": context, "url": "https://web.whatsapp.com/", "wait": "none"},
+    )
+    return str(context)
+
+
+def _process_payload(
+    db_path: str | Path, payload: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    if not payload or not payload.get("messages"):
+        return None
+    conn = open_db(db_path)
+    try:
+        with transaction(conn):
+            result = inbound.ingest(conn, payload)
+        if result.get("stored"):
+            customer = (result.get("thread") or {}).get("customer") or "contato"
+            print(
+                f"[whatsapp] {result['stored']} mensagem(ns) de {customer}",
+                flush=True,
+            )
+        if not result.get("thread"):
+            return result
+        outbound = [
+            str(message.get("body") or "")
+            for message in payload.get("messages", [])
+            if message.get("direction") == "out"
+        ]
+        new_outbound = [
+            str(message.get("body") or "")
+            for message in result.get("stored_messages", [])
+            if message.get("direction") == "out"
+        ]
+        new_inbound = [
+            str(message.get("body") or "")
+            for message in result.get("stored_messages", [])
+            if message.get("direction") != "out"
+        ]
+        if result.get("stored"):
+            if new_inbound:
+                try:
+                    created = orders_ai.auto_create(
+                        conn, result["thread"]["id"], new_inbound
+                    )
+                    if created:
+                        print(
+                            f"[whatsapp] pedido #{created['number']} criado/atualizado automaticamente",
+                            flush=True,
+                        )
+                except Exception as auto_error:  # noqa: BLE001
+                    print(
+                        f"[whatsapp] pedido automático: {str(auto_error)[:160]}",
+                        flush=True,
+                    )
+                try:
+                    attached = address_intent.apply(
+                        conn, result["thread"]["id"], new_inbound
+                    )
+                    if attached:
+                        print(
+                            f"[whatsapp] endereço salvo no pedido #{attached['number']}",
+                            flush=True,
+                        )
+                except Exception as address_error:  # noqa: BLE001
+                    print(
+                        f"[whatsapp] endereço: {str(address_error)[:160]}",
+                        flush=True,
+                    )
+                try:
+                    cancelled = cancel_intent.apply(
+                        conn, result["thread"]["id"], new_inbound
+                    )
+                    if cancelled:
+                        print(
+                            f"[whatsapp] pedido #{cancelled['number']} cancelado pelo cliente",
+                            flush=True,
+                        )
+                except Exception as cancel_error:  # noqa: BLE001
+                    print(
+                        f"[whatsapp] cancelamento: {str(cancel_error)[:160]}",
+                        flush=True,
+                    )
+            discount = discount_intent.apply(
+                conn, result["thread"]["id"], new_outbound
+            )
+            if discount and discount.get("error"):
+                print(
+                    f"[whatsapp] desconto: {discount['error']}",
+                    flush=True,
+                )
+            elif discount:
+                print(
+                    f"[whatsapp] desconto no pedido #{discount['number']}: "
+                    f"{discount['previous_total_cents']} -> {discount['total_cents']}",
+                    flush=True,
+                )
+            if new_inbound:
+                moved = payment_intent.apply(
+                    conn,
+                    result["thread"]["id"],
+                    new_inbound,
+                    outbound[-4:],
+                )
+                if moved and moved.get("payment") == "pix":
+                    print(
+                        f"[whatsapp] pedido #{moved['number']} aguardando Pix em rascunho",
+                        flush=True,
+                    )
+                elif moved and moved.get("moved"):
+                    print(
+                        f"[whatsapp] pedido #{moved['number']} aguardando pagamento",
+                        flush=True,
+                    )
+            auto_reply.schedule(
+                db_path,
+                result["thread"]["id"],
+                result.get("stored_messages", []),
+            )
+        return result
+    finally:
+        conn.close()
+
+
+def _wait_auto_reply(
+    db_path: str | Path,
+    outcome: dict[str, Any] | None,
+    evaluate: Any,
+    navigate: Any,
+    perform: Any,
+    activate: Any,
+    open_chat: Any,
+    *,
+    timeout: float = 30,
+) -> None:
+    """Mantém a conversa aberta até a resposta automática ser enviada."""
+    ids = [
+        str(message["id"])
+        for message in (outcome or {}).get("stored_messages", [])
+        if message.get("direction") != "out" and message.get("id")
+    ]
+    if not ids:
+        return
+    deadline = time.time() + timeout
+    seen = False
+    while time.time() < deadline and not _stopping.is_set():
+        composer.process_jobs(
+            evaluate,
+            navigate,
+            perform,
+            activate,
+            send_key=lambda: autosend.press_enter(perform),
+            open_chat=open_chat,
+        )
+        conn = open_db(db_path)
+        try:
+            placeholders = ",".join("?" for _ in ids)
+            rows = conn.execute(
+                f"SELECT status FROM auto_reply_log WHERE message_id IN ({placeholders})",
+                ids,
+            ).fetchall()
+        finally:
+            conn.close()
+        statuses = [row["status"] for row in rows]
+        if statuses:
+            seen = True
+            if all(status in ("sent", "skipped", "error") for status in statuses):
+                return
+        elif seen:
+            return
+        time.sleep(0.4)
+
+
 def _evaluate(ws: Any, context: str, script: str = EXTRACT_SCRIPT) -> dict[str, Any] | None:
     response = _send(
         ws,
@@ -242,9 +428,18 @@ def run_forever(db_path: str | Path) -> None:
 
             last_error = ""
             composer.mark_reader(True)
-            print("[whatsapp] BiDi conectado; lendo a conversa aberta", flush=True)
+            print("[whatsapp] BiDi conectado; lendo e navegando nas conversas", flush=True)
+            last_scan = 0.0
+            created_context = None
+            connected_at = time.time()
             while not _stopping.is_set():
-                context = _whatsapp_context(ws)
+                context = _whatsapp_context(ws) or created_context
+                if context is None and time.time() - connected_at > 20:
+                    created_context = _create_whatsapp_context(ws)
+                    context = created_context
+                    if context:
+                        print("[whatsapp] aba do WhatsApp Web criada", flush=True)
+                        time.sleep(5)
                 if context:
                     evaluate = lambda script: _evaluate(ws, context, script)
                     navigate = lambda target: _send(
@@ -265,106 +460,51 @@ def run_forever(db_path: str | Path) -> None:
                         "browsingContext.activate",
                         {"context": context},
                     )
+                    open_chat = lambda phone, expected_name: scanner.open_by_phone(
+                        evaluate, perform, navigate, phone, expected_name
+                    )
                     composer.process_jobs(
                         evaluate,
                         navigate,
                         perform,
                         activate,
                         send_key=lambda: autosend.press_enter(perform),
+                        open_chat=open_chat,
                     )
                     payload = _evaluate(ws, context)
-                    if payload and payload.get("messages"):
-                        conn = open_db(db_path)
+                    _process_payload(db_path, payload)
+                    now = time.time()
+                    if now - last_scan >= 6:
+                        last_scan = now
                         try:
-                            with transaction(conn):
-                                result = inbound.ingest(conn, payload)
-                            if result.get("stored"):
-                                customer = (result.get("thread") or {}).get("customer") or "contato"
-                                print(f"[whatsapp] {result['stored']} mensagem(ns) de {customer}", flush=True)
-                            if result.get("thread"):
-                                outbound = [
-                                    str(message.get("body") or "")
-                                    for message in payload.get("messages", [])
-                                    if message.get("direction") == "out"
-                                ]
-                                new_outbound = [
-                                    str(message.get("body") or "")
-                                    for message in result.get("stored_messages", [])
-                                    if message.get("direction") == "out"
-                                ]
-                                new_inbound = [
-                                    str(message.get("body") or "")
-                                    for message in result.get("stored_messages", [])
-                                    if message.get("direction") != "out"
-                                ]
-                                if result.get("stored"):
-                                    if new_inbound:
-                                        try:
-                                            created = orders_ai.auto_create(
-                                                conn, result["thread"]["id"], new_inbound
-                                            )
-                                            if created:
-                                                print(
-                                                    f"[whatsapp] pedido #{created['number']} criado/atualizado automaticamente",
-                                                    flush=True,
-                                                )
-                                        except Exception as auto_error:  # noqa: BLE001
-                                            print(
-                                                f"[whatsapp] pedido automático: {str(auto_error)[:160]}",
-                                                flush=True,
-                                            )
-                                        try:
-                                            attached = address_intent.apply(
-                                                conn, result["thread"]["id"], new_inbound
-                                            )
-                                            if attached:
-                                                print(
-                                                    f"[whatsapp] endereço salvo no pedido #{attached['number']}",
-                                                    flush=True,
-                                                )
-                                        except Exception as address_error:  # noqa: BLE001
-                                            print(
-                                                f"[whatsapp] endereço: {str(address_error)[:160]}",
-                                                flush=True,
-                                            )
-                                    discount = discount_intent.apply(
-                                        conn, result["thread"]["id"], new_outbound
-                                    )
-                                    if discount and discount.get("error"):
-                                        print(
-                                            f"[whatsapp] desconto: {discount['error']}",
-                                            flush=True,
-                                        )
-                                    elif discount:
-                                        print(
-                                            f"[whatsapp] desconto no pedido #{discount['number']}: "
-                                            f"{discount['previous_total_cents']} -> {discount['total_cents']}",
-                                            flush=True,
-                                        )
-                                    if new_inbound:
-                                        moved = payment_intent.apply(
-                                            conn,
-                                            result["thread"]["id"],
-                                            new_inbound,
-                                            outbound[-4:],
-                                        )
-                                        if moved and moved.get("payment") == "pix":
-                                            print(
-                                                f"[whatsapp] pedido #{moved['number']} aguardando Pix em rascunho",
-                                                flush=True,
-                                            )
-                                        elif moved and moved.get("moved"):
-                                            print(
-                                                f"[whatsapp] pedido #{moved['number']} aguardando pagamento",
-                                                flush=True,
-                                            )
-                                    auto_reply.schedule(
-                                        db_path,
-                                        result["thread"]["id"],
-                                        result.get("stored_messages", []),
-                                    )
-                        finally:
-                            conn.close()
+                            opened = scanner.scan_once(
+                                evaluate,
+                                navigate,
+                                perform,
+                                activate,
+                                read_payload=lambda: _evaluate(ws, context),
+                                handle_payload=lambda item: _process_payload(db_path, item),
+                                wait_reply=lambda chat, outcome: _wait_auto_reply(
+                                    db_path,
+                                    outcome,
+                                    evaluate,
+                                    navigate,
+                                    perform,
+                                    activate,
+                                    open_chat,
+                                ),
+                                limit=2,
+                            )
+                            if opened:
+                                print(
+                                    f"[whatsapp] {opened} conversa(s) aberta(s) automaticamente",
+                                    flush=True,
+                                )
+                        except Exception as scan_error:  # noqa: BLE001
+                            print(
+                                f"[whatsapp] varredura: {str(scan_error)[:160]}",
+                                flush=True,
+                            )
                 else:
                     composer.fail_pending("aba do WhatsApp Web não encontrada")
                 time.sleep(3)

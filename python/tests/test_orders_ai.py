@@ -204,6 +204,56 @@ def test_auto_create_nao_mexe_em_pedido_em_producao(monkeypatch) -> None:
     conn.close()
 
 
+def test_auto_create_nao_cria_pedido_para_consulta_de_cardapio(monkeypatch) -> None:
+    conn = make_test_db()
+    seed(conn)
+    enable_ai(conn)
+    called = {"n": 0}
+
+    def fake_detect(*args, **kwargs):
+        called["n"] += 1
+        return {
+            "intent": "new_order",
+            "items": [{"item_id": "it_frango", "qty": 1}],
+            "notes": None,
+            "delivery_fee_cents": 0,
+            "discount_cents": 0,
+            "reference_order": None,
+        }
+
+    monkeypatch.setattr(orders_ai, "detect", fake_detect)
+    assert (
+        orders_ai.auto_create(
+            conn, "thr_1", ["quero ver todas as opções de comidas e bebidas"]
+        )
+        is None
+    )
+    assert called["n"] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM orders").fetchone()["n"] == 0
+    conn.close()
+
+
+def test_cancelamento_solicitado_pelo_cliente() -> None:
+    from anota_core.orders import cancel_intent
+
+    conn = make_test_db()
+    seed(conn)
+    result = orders_ai.commit(
+        conn,
+        "thr_1",
+        {
+            "intent": "new_order",
+            "items": [{"id": "it_frango", "qty": 1}],
+        },
+    )
+    cancelled = cancel_intent.apply(conn, "thr_1", ["cancela o pedido"])
+    assert cancelled is not None
+    assert cancelled["number"] == result["number"]
+    order = get_order(conn, result["order_id"])
+    assert order["status"] == "canceled"
+    conn.close()
+
+
 def test_auto_create_ignora_conversa_comum(monkeypatch) -> None:
     conn = make_test_db()
     seed(conn)

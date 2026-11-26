@@ -50,6 +50,7 @@ def test_configuracao_desligada_por_padrao_e_modos() -> None:
 
 
 def test_classifica_pedido_saudacao_pagamento_e_outros() -> None:
+    assert auto_reply.classify("cancela o pedido")["kind"] == "cancellation"
     assert auto_reply.classify("bom dia")["kind"] == "greeting"
     assert auto_reply.classify("bom dia, quero uma marmita")["kind"] == "order"
     assert auto_reply.classify("quero duas marmitas")["kind"] == "order"

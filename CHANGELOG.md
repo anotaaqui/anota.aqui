@@ -5,6 +5,23 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.45] - 2026-11-26
+
+### Adicionado
+- Pós-venda após cancelamento: tentativa de retenção e encerramento definitivo quando o cliente recusa.
+- Cancelamento pelo operador ou pelo cliente inicia o pós-venda e envia a mensagem de retenção.
+- Navegação automática no WhatsApp Web: ativa a aba, abre as conversas não lidas, lê e devolve a conversa anterior.
+- Avisos e respostas abrem a conversa do cliente pela lista lateral; a URL fica como alternativa.
+
+### Corrigido
+- Consultas de cardápio, preço e “quero ver as opções” não criam nem editam pedido.
+- “Cancela o pedido” cancela de verdade (ou estorna, se pago) e remove o pedido da cozinha.
+- Resposta de cancelamento é a mensagem de retenção, sem total, sem Pix e sem texto de entrega.
+- A LLM ignora listas antigas de cardápio ao interpretar uma mensagem nova.
+
+### Verificação
+- 182 testes Python, build do console e invariantes verdes.
+
 ## [0.2.0-dev.43] - 2026-11-26
 
 ### Corrigido

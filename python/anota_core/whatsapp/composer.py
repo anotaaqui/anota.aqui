@@ -230,7 +230,7 @@ def auto_reply_job(
         phone=phone,
         expected_name=expected_name,
         auto_send=True,
-        allow_navigate=False,
+        allow_navigate=True,
     )
     _JOBS.put(job)
     if not job.done.wait(timeout):
@@ -274,6 +274,7 @@ def process_jobs(
     perform: Callable[[list[dict[str, Any]]], None],
     activate: Callable[[], None],
     send_key: Callable[[], None] | None = None,
+    open_chat: Callable[[str, str | None], dict[str, Any] | None] | None = None,
 ) -> None:
     """Executa os jobs pendentes na thread que possui a sessão BiDi."""
     while True:
@@ -282,7 +283,9 @@ def process_jobs(
         except queue.Empty:
             return
         try:
-            job.result = _run(job, evaluate, navigate, perform, activate, send_key)
+            job.result = _run(
+                job, evaluate, navigate, perform, activate, send_key, open_chat
+            )
         except Exception as error:  # noqa: BLE001
             job.error = str(error) or "falha ao preencher o campo"
         finally:
@@ -296,6 +299,7 @@ def _run(
     perform: Callable[[list[dict[str, Any]]], None],
     activate: Callable[[], None],
     send_key: Callable[[], None] | None = None,
+    open_chat: Callable[[str, str | None], dict[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     _activate(activate)
     digits = _digits(job.phone)
@@ -305,10 +309,19 @@ def _run(
     if not state or not state.get("main") or not state.get("composer") or not matched:
         if not job.allow_navigate:
             raise ComposerError("a conversa do cliente não está aberta")
-        if len(digits) < 10:
-            raise ComposerError("abra a conversa do cliente no WhatsApp Web antes de preencher")
-        navigate(f"https://web.whatsapp.com/send?phone={digits}")
-        state = _wait_chat(evaluate, digits, job.expected_name)
+        opened = None
+        if open_chat is not None:
+            try:
+                opened = open_chat(digits, job.expected_name)
+            except Exception:  # noqa: BLE001
+                opened = None
+        if opened and opened.get("main") and _matches(opened, digits, job.expected_name):
+            state = opened
+        else:
+            if len(digits) < 10:
+                raise ComposerError("abra a conversa do cliente no WhatsApp Web antes de preencher")
+            navigate(f"https://web.whatsapp.com/send?phone={digits}")
+            state = _wait_chat(evaluate, digits, job.expected_name)
 
     if not state or not state.get("main"):
         raise ComposerError("não consegui abrir a conversa no WhatsApp Web")

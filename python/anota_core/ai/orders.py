@@ -41,7 +41,12 @@ Responda SOMENTE JSON válido:
 Regras duras:
 - Use somente IDs de itens do cardápio. Nunca invente item.
 - Nunca devolva preço, taxa ou total; o sistema calcula.
-- "new_order": pedido novo.
+- "new_order": pedido novo. Só considere pedido quando o cliente escolher itens
+  e quantidades ou disser "quero pedir". "Quero ver", "quero saber", "quais as
+  opções", "me mostra", "tem mais opções", "o que tem" e "quanto custa" são
+  consultas, NÃO pedido: use intent="not_order".
+- Considere apenas a última mensagem e o contexto imediatamente anterior.
+  Ignore listas antigas de cardápio e pedidos de ver opções.
 - "repeat_order": cliente pede "o mesmo de ontem/da última vez" ou cita um
   pedido anterior. Preencha reference_order com o número e os itens.
 - "order_update": cliente altera um pedido ainda em aberto. Use reference_order.
