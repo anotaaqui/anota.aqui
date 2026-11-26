@@ -5,6 +5,16 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.9] - 2026-11-26
+
+### Alterado
+- Site: **seção de planos e preços removida**. O modelo open source (MIT, self-hosted, sem assinatura) passa a ser explícito no hero, na faixa, no FAQ e nos metadados.
+- Privacidade: removidas referências a contratação, assinatura e cobrança; o controlador é o estabelecimento que opera o console local.
+- Varredura removeu links órfãos para `#planos`, `termos.html` e chamadas de demonstração, contato e vendas.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; site sem termos, planos ou demonstração; varredura de credenciais verde.
+
 ## [0.2.0-dev.8] - 2026-11-26
 
 ### Adicionado
