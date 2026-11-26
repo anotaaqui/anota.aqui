@@ -5,6 +5,19 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.15] - 2026-11-26
+
+### Adicionado
+- **Atalho `anota.aqui` na Área de Trabalho** e launcher `scripts/start-all.ps1`: sobe o console, abre o Firefox no perfil dedicado com a extensão e carrega o webapp e o WhatsApp Web.
+- `scripts/install-shortcut.ps1` (cria o atalho com ícone da marca), `scripts/make-icon.py` (`site/assets/anota.ico`) e `start.cmd` para execução manual.
+- `docs/start.md` com flags, logs, pré-requisitos e solução de problemas.
+
+### Alterado
+- README, `docs/README.md` e `docs/install.md` documentam o atalho de uso diário.
+
+### Verificação
+- 73 testes Python, 48 TypeScript, schema 9; launcher validado em `-DryRun` e `-NoBrowser`; CI e varredura de credenciais verdes.
+
 ## [0.2.0-dev.14] - 2026-11-26
 
 ### Adicionado

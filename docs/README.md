@@ -28,6 +28,7 @@
 ## Operação
 
 - [Instalação](install.md) — instalador Windows e o que é manual
+- [Iniciar tudo](start.md) — atalho de uso diário (console + Firefox + WhatsApp)
 - [Release](release.md) — binários, hash e checklist público
 - [Repositório](repository.md) — estrutura, branches, CI e segredos
 - [Como contribuir](../CONTRIBUTING.md)

@@ -53,6 +53,17 @@ O instalador **não** faz e avisa no relatório:
 - Perfil: `%LOCALAPPDATA%\anota.aqui\firefox-profile`
 - XPI: `%LOCALAPPDATA%\anota.aqui\extension\anota-aqui.xpi`
 
+## Atalho de uso diário
+
+Depois da instalação, crie o atalho da Área de Trabalho:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
+```
+
+Ele inicia o console, abre o Firefox no perfil dedicado com a extensão e carrega o
+webapp e o WhatsApp Web. Detalhes em [Iniciar tudo](start.md).
+
 ## Códigos de saída
 
 - `0` — pipeline completo (pode haver avisos de passos humanos).

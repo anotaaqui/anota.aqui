@@ -44,6 +44,22 @@ site/            site institucional estático (GitHub Pages)
 - [Instalação](docs/install.md) · [Release](docs/release.md) · [Repositório](docs/repository.md)
 - [ADRs](docs/adr/) · [Como contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
+## Uso diário
+
+Crie o atalho uma vez:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
+```
+
+Cada clique em **anota.aqui** na Área de Trabalho:
+
+- sobe o console em `http://127.0.0.1:8790` (ou reutiliza o que já está no ar);
+- abre o Firefox no perfil dedicado com a extensão;
+- carrega o webapp e o WhatsApp Web em abas.
+
+Flags, logs e pré-requisitos em [docs/start.md](docs/start.md).
+
 ## Rodar o console
 
 ```powershell
