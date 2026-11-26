@@ -23,6 +23,17 @@ jobs:
       - run: bun run src/cli/anota.ts migrate ci.sqlite
       - run: bun run src/cli/anota.ts themes ci.sqlite
 
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip pytest
+      - run: python -m pytest -q
+        working-directory: python
+
   gates:
     runs-on: ubuntu-latest
     steps:

@@ -6,7 +6,8 @@ Despachante de pedidos local-first para restaurantes: pedido → pagamento confi
 
 Um produto que roda na ponta, sem nuvem no caminho crítico:
 
-- **Extensão Firefox (MV3)** — console do operador (caixa de saída por tema, pedidos, KDS, cardápio) e ponte para o navegador.
+- **Console local (Python)** — pedidos, cozinha (KDS), mensagens, cardápio, pagamentos, painel do Mercado Pago e temas.
+- **Extensão Firefox (MV3)** — ponte para o WhatsApp Web (compor sem enviar); console embarcado no futuro.
 - **anota-core (companion local)** — SQLite, máquina de estados do pedido, preço, fila ESC/POS, auditoria, servidor MCP.
 - **OpenCode** — backend de agentes/skills/scripts, consumindo o MCP.
 
@@ -34,6 +35,21 @@ skills/          skills persistidas do OpenCode
 scripts/         scripts operacionais gerados/versionados
 ```
 
+## Documentação
+
+- [Arquitetura](docs/architecture.md) · [Roadmap](docs/roadmap.md)
+- [Instalação](docs/install.md) · [Release](docs/release.md) · [Repositório](docs/repository.md)
+- [ADRs](docs/adr/) · [Como contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+
+## Rodar o console
+
+```powershell
+cd python
+python -m anota_core.web.server --port 8790
+```
+
+Abra `http://127.0.0.1:8790`. Em **Ajustes**, clique em **Criar demonstração** para popular pedidos, catálogo, transações Pix e mensagens.
+
 ## Rodar os spikes
 
 ```powershell
@@ -54,9 +70,9 @@ python tools/check-invariants.py
 
 ## Versionamento
 
-- **SemVer** com pré-release durante o MVP: `0.1.0-dev.N`.
+- **SemVer** com pré-release durante o MVP: `0.2.0-dev.N`.
 - **Conventional Commits** (`feat:`, `fix:`, `chore:`, `docs:`, `spike:`, `test:`).
-- Uma tag por marco executável: `v0.1.0-dev.1`, `v0.1.0-dev.2`, …
+- Uma tag por marco executável: `v0.2.0-dev.1`, `v0.2.0-dev.2`, …
 - `CHANGELOG.md` atualizado no mesmo commit da mudança.
 - O DDL é versionado por arquivo numerado (`001_init.sql`); mudanças exigem nova migração, nunca edição retroativa.
 
