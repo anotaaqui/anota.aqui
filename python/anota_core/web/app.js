@@ -180,7 +180,7 @@ const VIEW_META = {
   orders: ["Pedidos", "Acompanhe e avance cada pedido."],
   kitchen: ["Cozinha", "Produção em tempo real, por etapa."],
   messages: ["Mensagens", "Leitura, triagem e caixa de saída do WhatsApp."],
-  map: ["Mapas", "Clientes e entregas no mapa com OpenStreetMap."],
+  map: ["Mapas", "Clientes e entregas no mapa."],
   indicators: ["Indicadores", "Atendimento, horários, cozinha e entrega em números."],
   menu: ["Cardápio", "Categorias, itens e setores de produção."],
   payments: ["Pagamentos", "Manual com declaração do administrador ou Mercado Pago."],
@@ -295,6 +295,9 @@ function contactKind(threadId) {
   return state.contactKinds[threadId] || "unknown";
 }
 
+const DEMO_MODE = new URLSearchParams(location.search).has("demo");
+if (DEMO_MODE) { document.title = "anota.aqui — demonstração"; document.getElementById("demo-btn")?.style.setProperty("display", "none"); }
+
 const state = {
   data: null,
   view: location.hash.replace("#/", "") || "overview",
@@ -373,7 +376,7 @@ async function load(first = false) {
     const data = await response.json();
     const previousVersion = state.data && state.data.version;
     state.data = data;
-    if (previousVersion && data.version && previousVersion !== data.version) {
+    if (!DEMO_MODE && previousVersion && data.version && previousVersion !== data.version) {
       const active = document.activeElement;
       const typing = active && ["INPUT", "TEXTAREA"].includes(active.tagName);
       if (!typing) {
@@ -393,9 +396,11 @@ async function load(first = false) {
     }
     render();
     maybeAutoSuggest();
-    maybeKitchenReminders();
-    maybeKitchenNewOrders();
-    maybeKitchenLateAlerts();
+    if (!DEMO_MODE) {
+      maybeKitchenReminders();
+      maybeKitchenNewOrders();
+      maybeKitchenLateAlerts();
+    }
   } catch (error) {
     state.error = String(error.message || error);
     render();
@@ -600,6 +605,7 @@ function render() {
   $("#nav-messages").textContent = data.metrics.unanswered ? String(data.metrics.unanswered) : "";
   $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" || data.expenses.month_count ? "" : "none";
   $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
+  if (DEMO_MODE) $("#demo-btn").style.display = "none";
 
   const views = { overview, orders, kitchen, messages, map: mapsView, indicators, menu, payments, mp, settings };
   const messageBox = state.view === "messages" ? document.querySelector(".wa-messages") : null;
@@ -940,7 +946,7 @@ function initMapView() {
   map.on("click", async (event) => {
     const popup = L.popup()
       .setLatLng(event.latlng)
-      .setContent("Buscando endereço no OpenStreetMap...")
+      .setContent("Buscando endereço...")
       .openOn(map);
     try {
       const response = await fetch("/api/geo/reverse", {
@@ -956,7 +962,7 @@ function initMapView() {
           : "Não foi possível identificar o endereço.",
       );
     } catch {
-      popup.setContent("Falha ao consultar o OpenStreetMap.");
+      popup.setContent("Falha ao buscar o endereço.");
     }
   });
   requestAnimationFrame(() => map.invalidateSize());
@@ -1003,13 +1009,13 @@ function mapsView() {
   ];
   if (!data) {
     return `
-    <div class="page-head"><div><h2>Mapas</h2><p>Clientes e entregas no mapa com OpenStreetMap.</p></div></div>
+    <div class="page-head"><div><h2>Mapas</h2><p>Clientes e entregas no mapa.</p></div></div>
     <div class="toolbar">${filters.map(([id, label]) => `<button class="chip ${state.mapFilter === id ? "active" : ""}" data-action="map-filter" data-filter="${id}">${label}</button>`).join("")}</div>
     <div class="card"><div class="empty"><strong>Carregando mapa</strong>Buscando clientes e entregas.</div></div>`;
   }
   const points = (data.customers?.length || 0) + (data.orders?.length || 0);
   return `
-  <div class="page-head"><div><h2>Mapas</h2><p>OpenStreetMap · ${count(points)} ponto(s) com coordenadas.</p></div></div>
+  <div class="page-head"><div><h2>Mapas</h2><p>${count(points)} ponto(s) no mapa.</p></div></div>
   <div class="toolbar">
     ${filters.map(([id, label]) => `<button class="chip ${state.mapFilter === id ? "active" : ""}" data-action="map-filter" data-filter="${id}">${label}${data.counts?.[id] != null ? ` · ${count(data.counts[id])}` : ""}</button>`).join("")}
   </div>
@@ -1017,7 +1023,6 @@ function mapsView() {
   ${data.pending_geocode ? `<div class="note"><span>${icon("info", 18)}</span><div>${count(data.pending_geocode)} pedido(s) com endereço aguardando coordenadas. A busca é automática; se precisar, use "Buscar coordenadas dos endereços".</div></div>` : ""}
   <div class="row" style="margin-bottom:10px">
     <button class="btn sm ghost" data-action="map-geocode">Buscar coordenadas dos endereços</button>
-    <span class="hint muted-2">OpenStreetMap/Nominatim · precisa de internet</span>
   </div>
   <div class="card map-card">
     <div id="map"></div>
@@ -1230,7 +1235,6 @@ function messages(data) {
   return `
   <div class="page-head"><div><h2>Mensagens</h2><p>${data.metrics.unanswered} não respondida(s) em ${data.themes.length} temas.</p></div></div>
   ${waTabs(wa, "outbox")}
-  <div class="note"><span>${icon("messages", 18)}</span><div>O sistema prepara e copia a mensagem. O envio acontece no WhatsApp, por você. Nada é enviado automaticamente.</div></div>
   <div class="tabs">
     <button class="chip ${state.msgTab === "all" ? "active" : ""}" data-action="msg-tab" data-tab="all">Todas</button>
     ${data.themes.map((theme) => `<button class="chip ${state.msgTab === theme.slug ? "active" : ""}" data-action="msg-tab" data-tab="${theme.slug}">${esc(theme.label)}${counts[theme.slug] ? ` · ${counts[theme.slug]}` : ""}</button>`).join("")}
@@ -1506,7 +1510,6 @@ async function generateCard(threadId, items) {
 function waSuggestBox(thread, suggestion, aiReady) {
   if (!suggestion) {
     return `<div class="wa-suggest-bar">
-      <span class="hint">${aiReady ? "Sugestão com LLM ou cardápio cadastrado. Nada é enviado." : "LLM desligado: monte a resposta com o cardápio cadastrado."}</span>
       <div class="row">
         <button class="btn sm" data-action="wa-menu" data-id="${esc(thread.id)}">${icon("menu", 14)} Montar cardápio</button>
         ${aiReady ? `<button class="btn sm" data-action="wa-suggest" data-id="${esc(thread.id)}">${icon("spark", 14)} Sugerir resposta</button>` : ""}
@@ -1559,7 +1562,6 @@ function waSuggestBox(thread, suggestion, aiReady) {
       </label>` : ""}
       <button class="btn ghost sm" data-action="wa-dismiss">Descartar</button>
     </div>
-    <div class="help">O console coloca o texto no campo do WhatsApp. Você revisa e aperta Enter; nada é enviado.</div>
   </div>`;
 }
 
@@ -1589,7 +1591,6 @@ function whatsappInbox(data, wa) {
     <div class="hint muted-2">${stats.inbound || 0} recebidas · ${stats.attention || 0} para olhar</div>
   </div>
   ${waTabs(wa, "inbox")}
-  <div class="note"><span>${icon("info", 18)}</span><div>A leitura acompanha a conversa aberta no WhatsApp Web via BiDi e usa a data completa de cada mensagem. O conteúdo fica neste computador; a classificação é por regras, com LLM opcional.</div></div>
   ${threads.length ? `
     <div class="chips" style="margin-bottom:14px">${chips}</div>
     <div class="inbox-grid">
@@ -1635,7 +1636,7 @@ function whatsappInbox(data, wa) {
         </div>
       </div>
     </div>`
-    : `<div class="card"><div class="wa-empty"><strong>Nenhuma conversa lida</strong>Abra uma conversa no WhatsApp Web. A leitura via BiDi envia as mensagens visíveis para este console.</div></div>`}`;
+    : `<div class="card"><div class="wa-empty"><strong>Nenhuma conversa lida</strong>Abra uma conversa no WhatsApp Web para ler as mensagens aqui.</div></div>`}`;
 }
 
 function menu(data) {
@@ -2483,7 +2484,7 @@ function settings(data) {
         <span class="track"></span>
         <span>Gerar sugestão automaticamente</span>
       </label>
-      <div class="help">Ao abrir uma conversa de cliente com mensagem nova, o LLM prepara a sugestão. Você revisa e preenche; nada é enviado por esta opção.</div>
+      <div class="help">Ao abrir uma conversa de cliente com mensagem nova, o LLM prepara a sugestão para você revisar e usar.</div>
       <div class="form-grid" style="margin-top:12px">
         <label class="field"><span>Modelo</span><input class="input" id="ai-model" value="${esc(ai.model || "deepseek-chat")}"></label>
         <label class="field"><span>Base URL</span><input class="input" id="ai-base" value="${esc(ai.base_url || "https://api.deepseek.com")}"></label>
@@ -2526,7 +2527,7 @@ function settings(data) {
       <div class="help">Com esta opção ligada, os avisos de status (em preparo, pronto, saiu para entrega, entregue) também são enviados automaticamente.</div>
       <div class="note privacy" style="margin-top:10px">
         <span>${icon("info", 18)}</span>
-        <div>O envio usa sua conta do WhatsApp e é de sua responsabilidade. Com o toggle desligado, nada é enviado.</div>
+        <div>O envio usa sua conta do WhatsApp e é de sua responsabilidade.</div>
       </div>
       ${!data.ai?.configured ? `<div class="help">O modo LLM exige a chave do DeepSeek configurada acima; sem chave, o sistema usa o heurístico.</div>` : ""}
       <div class="row" style="margin-top:12px"><button class="btn primary" data-action="auto-send-save">Salvar resposta automática</button></div>
@@ -2734,8 +2735,6 @@ function renderDrawer() {
         <div class="section-label">Acompanhamento</div>
         ${order.tracking && order.tracking.path ? `
           <div class="line"><span class="muted">Página do cliente</span><a class="link" href="${order.tracking.path}" target="_blank" rel="noreferrer">Abrir prévia</a></div>
-          <div class="row" style="margin-top:8px"><button class="btn sm" data-action="copy-track" data-id="${order.id}">${icon("copy", 14)} Copiar link</button></div>
-          ${order.tracking.absolute ? "" : `<div class="help">Defina ANOTA_PUBLIC_URL para enviar o link ao cliente.</div>`}
         ` : `<div class="muted-2" style="font-size:12px">Link indisponível para este pedido.</div>`}
       </div>
 
@@ -2746,7 +2745,7 @@ function renderDrawer() {
             <div><div class="name">${esc(message.body)}</div><div class="note-line">${esc(message.theme_label)} · ${relative(message.created_at)}</div></div>
             ${badge(message.status, "outbox")}
           </div>`).join("") : `<div class="muted-2" style="font-size:12px">Nenhum aviso criado ainda.</div>`}
-        <div class="help">Vão para a fila de Mensagens; prepare e envie no WhatsApp.</div>
+        <div class="help">Vão para a fila de Mensagens.</div>
       </div>
 
       <div>
@@ -4578,6 +4577,7 @@ setInterval(() => {
 
 let pollInFlight = false;
 setInterval(() => {
+  if (DEMO_MODE) return;
   if (document.hidden || pollInFlight) return;
   if (state.view !== "messages") return;
   if (!$("#modal-overlay").hidden) return;
@@ -4590,6 +4590,7 @@ setInterval(() => {
 }, 3_000);
 
 setInterval(() => {
+  if (DEMO_MODE) return;
   if (document.hidden || pollInFlight) return;
   if (state.view !== "kitchen") return;
   if (!$("#modal-overlay").hidden) return;
@@ -4600,6 +4601,7 @@ setInterval(() => {
 }, 4_000);
 
 setInterval(() => {
+  if (DEMO_MODE) return;
   if (document.hidden || pollInFlight) return;
   if (state.view !== "map") return;
   if (!$("#modal-overlay").hidden) return;
@@ -4607,6 +4609,7 @@ setInterval(() => {
 }, 10_000);
 
 setInterval(() => {
+  if (DEMO_MODE) return;
   if (document.hidden) return;
   if (state.view === "map") return;
   const active = document.activeElement;
@@ -4614,7 +4617,10 @@ setInterval(() => {
   load();
 }, 10_000);
 
-setInterval(maybeKitchenReminders, 120_000);
+setInterval(() => {
+  if (DEMO_MODE) return;
+  maybeKitchenReminders();
+}, 120_000);
 
 document.documentElement.dataset.theme = (() => {
   const stored = localStorage.getItem("anota.theme") || localStorage.getItem("anota-theme");
@@ -4623,5 +4629,6 @@ document.documentElement.dataset.theme = (() => {
 })();
 load(true).then(() => loadNotifications());
 setInterval(() => {
+  if (DEMO_MODE) return;
   if (!document.hidden) loadNotifications();
 }, 4_000);

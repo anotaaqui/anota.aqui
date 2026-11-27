@@ -186,7 +186,14 @@ def _item_card(draw: ImageDraw.ImageDraw, item: dict[str, Any], x: int, y: int) 
     draw.text((text_x, y + CARD_H - 40), price, font=_font("segoeuib.ttf", 21), fill=TERRACOTTA)
 
 
-def _thumb(url: str | None) -> Image.Image | None:
+def _thumb(url: str | None, path: str | None = None) -> Image.Image | None:
+    if path:
+        local = Path(path)
+        if local.is_file():
+            try:
+                return Image.open(local).convert("RGB")
+            except OSError:
+                pass
     if not url:
         return None
     CACHE.mkdir(parents=True, exist_ok=True)

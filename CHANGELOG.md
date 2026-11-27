@@ -5,6 +5,28 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+## [0.2.0-dev.71] - 2026-11-26
+
+### Adicionado
+- Modo demonstração no console (`?demo=1`): sem polling, sem auto-reload e sem alertas de cozinha durante a gravação.
+- `scripts/seed-demo.py`: dados simulados da Cantina do Bairro (12 itens, 7 pedidos, 2 conversas, caixa de saída e alertas).
+- `scripts/demo-videos.py`: uma tomada contínua em 1360x768 a 60 fps, cursor animado, legendas explicativas, intros de 3 s no ffmpeg e seis episódios cortados por capítulo.
+- Jornada completa (1:42) e seis episódios na landing page, com player e playlist.
+- `scripts/publish-videos.py`: publica a jornada, os episódios e pôsteres em `site/assets/videos` e confere fps, duração e ausência de áudio.
+
+### Alterado
+- Nome da loja no seed e no console de demonstração: Cantina do Bairro.
+- Textos de interface: removidos avisos de “nada é enviado”, dicas de OpenStreetMap/Nominatim, “Copiar link” e `ANOTA_PUBLIC_URL`.
+- A caixa de saída demonstra os temas Produção, Entrega e Pós-venda no fim da jornada.
+- Alertas de cozinha e botão de demonstração ficam ocultos no modo demo.
+- Servidor aceita query string nos arquivos estáticos (`/?demo=1`).
+- Mapa isolado em contexto próprio para não sobrepor notificações e modais.
+- Cardápio em imagem aceita fotos locais do cadastro.
+
+### Verificação
+- Jornada completa e seis episódios em 1360x768, 60 fps, sem áudio, com legendas.
+- Player da landing validado no navegador: playlist, troca de episódio e metadados.
+
 ## [0.2.0-dev.70] - 2026-11-26
 
 ### Alterado

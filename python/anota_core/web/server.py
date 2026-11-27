@@ -513,13 +513,21 @@ def app_data(conn: sqlite3.Connection) -> dict[str, Any]:
         "SELECT COUNT(*) AS n FROM expenses WHERE category_id IS NULL AND person_type = 'pj'"
     ).fetchone()["n"]
     receivable_orders = [order for order in orders if order.get("receivable")]
+    store_row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'store.name'"
+    ).fetchone()
+    store_name = (
+        str(store_row["value"]).strip()
+        if store_row is not None and str(store_row["value"]).strip()
+        else "Restaurante do Joao"
+    )
 
     return {
         "product": PRODUCT_NAME,
         "version": PRODUCT_VERSION,
         "console": {"label": CONSOLE_LABEL, "author": CONSOLE_AUTHOR},
         "demo": total_orders > 0 and total_orders == seed_orders,
-        "store": {"name": "Restaurante do Joao"},
+        "store": {"name": store_name},
         "db": {"path": str(DB_PATH), "schema_version": schema},
         "metrics": {
             "today_orders": today["n"],
@@ -1317,37 +1325,38 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:  # noqa: N802
+        path_only = self.path.split("?", 1)[0]
         if self.path.startswith("/api/menu/image/"):
             self._menu_image(self.path.rsplit("/", 1)[-1])
             return
         if self.path.startswith("/api/whatsapp/menu-card/"):
             self._image(self.path.rsplit("/", 1)[-1])
             return
-        if self.path in ("/", "/index.html"):
+        if path_only in ("/", "/index.html"):
             self._file("index.html", "text/html; charset=utf-8")
             return
-        if self.path == "/app.css":
+        if path_only == "/app.css":
             self._file("app.css", "text/css; charset=utf-8")
             return
-        if self.path == "/favicon.svg":
+        if path_only == "/favicon.svg":
             self._file("favicon.svg", "image/svg+xml")
             return
-        if self.path == "/app.js":
+        if path_only == "/app.js":
             self._file("app.js", "application/javascript; charset=utf-8")
             return
-        if self.path == "/vendor/leaflet/leaflet.js":
+        if path_only == "/vendor/leaflet/leaflet.js":
             self._file("vendor/leaflet/leaflet.js", "application/javascript; charset=utf-8")
             return
-        if self.path == "/vendor/leaflet/leaflet.css":
+        if path_only == "/vendor/leaflet/leaflet.css":
             self._file("vendor/leaflet/leaflet.css", "text/css; charset=utf-8")
             return
-        if self.path == "/track.css":
+        if path_only == "/track.css":
             self._file("track.css", "text/css; charset=utf-8")
             return
-        if self.path == "/track.js":
+        if path_only == "/track.js":
             self._file("track.js", "application/javascript; charset=utf-8")
             return
-        if self.path.startswith("/track/"):
+        if path_only.startswith("/track/"):
             self._file("track.html", "text/html; charset=utf-8")
             return
         if self.path.startswith("/api/track/"):
@@ -2108,7 +2117,8 @@ def main() -> int:
         return 0
     conn.close()
 
-    threading.Thread(target=_mp_poll_loop, daemon=True).start()
+    if os.environ.get("ANOTA_MP", "1") != "0":
+        threading.Thread(target=_mp_poll_loop, daemon=True).start()
     threading.Thread(target=_geocode_loop, daemon=True).start()
     threading.Thread(target=_correction_loop, daemon=True).start()
     if os.environ.get("ANOTA_PRINT", "1") != "0":
