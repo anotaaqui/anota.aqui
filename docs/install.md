@@ -2,7 +2,40 @@
 
 Instalador único para Windows que monta e valida o pipeline inteiro.
 
-## Uso
+## Instalador empacotado (release)
+
+Para uma máquina de restaurante, use o setup por usuário (não exige admin nem Python):
+
+- Release privado: `v0.2.0-dev.71`
+- Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe` (58,75 MB)
+- SHA256: `c4991d4c7922d6339a056f3be4585d96c6d71328bdb04cc939a1d5afec2279a1`
+- Hashes: `SHA256SUMS.txt` no mesmo release
+
+```powershell
+Get-FileHash .\anota-aqui-setup-0.2.0-dev.71.exe -Algorithm SHA256
+```
+
+O setup instala em `%LOCALAPPDATA%\anota.aqui\app`:
+
+| Item | Destino |
+|---|---|
+| Console `anota-console.exe` (PyInstaller) | `app\console` |
+| Companion `anota-core.exe` | `app\bin` |
+| Scripts de iniciar/parar | `app\scripts` |
+| Atalhos **anota.aqui**, **Parar anota.aqui** e **anota.aqui (WhatsApp)** | Área de Trabalho e Menu Iniciar |
+| Firefox Developer Edition + perfil dedicado com BiDi em 9222 | `%LOCALAPPDATA%\anota.aqui\firefox-profile` |
+
+Dados, banco e login do WhatsApp ficam em `%LOCALAPPDATA%\anota.aqui` e são preservados na desinstalação. O atalho **Parar anota.aqui** encerra console, companion e as janelas do Firefox do perfil dedicado.
+
+Para gerar o setup a partir do código:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
+Requisitos de build: Python + PyInstaller, Inno Setup 6 e `core\dist\anota-core.exe`.
+
+## Uso (a partir do código)
 
 ```powershell
 # ver o plano sem gravar nada

@@ -18,7 +18,7 @@ O plugin `@vymalo/opencode-browser` é referência de arquitetura (broker, grupo
 
 ## Invariantes do produto
 
-1. **Nenhum caminho de código envia mensagem no WhatsApp.** Só existe compor. Ver `docs/adr/0001-invariante-sem-envio.md`.
+1. **O console compõe; o envio é uma escolha do restaurante.** A resposta é preparada no tom da casa. O envio automático é opcional, usa a sua conta do WhatsApp e fica sob sua responsabilidade. Ver `docs/adr/0001-invariante-sem-envio.md`.
 2. **Agente enfileira, humano despacha.** O modelo nunca recebe tools de envio, impressão, cancelamento ou estorno.
 3. **Preço, disponibilidade e desconto são calculados no core**, nunca pelo modelo.
 4. **Escritor único.** Só o companion escreve no SQLite.
@@ -60,6 +60,37 @@ Cada clique em **anota.aqui** na Área de Trabalho:
 
 Flags, logs e pré-requisitos em [docs/start.md](docs/start.md).
 
+## Instalador Windows
+
+O instalador por usuário (sem admin) está no release privado `v0.2.0-dev.71`:
+
+- [anota-aqui-setup-0.2.0-dev.71.exe](https://github.com/anotaaqui/anota.aqui/releases/download/v0.2.0-dev.71/anota-aqui-setup-0.2.0-dev.71.exe)
+- [SHA256SUMS.txt](https://github.com/anotaaqui/anota.aqui/releases/download/v0.2.0-dev.71/SHA256SUMS.txt)
+- SHA256: `c4991d4c7922d6339a056f3be4585d96c6d71328bdb04cc939a1d5afec2279a1`
+
+Conferir o hash antes de abrir:
+
+```powershell
+Get-FileHash .\anota-aqui-setup-0.2.0-dev.71.exe -Algorithm SHA256
+```
+
+O que o instalador faz, em `%LOCALAPPDATA%\anota.aqui\app`:
+
+- instala o **console** (`anota-console.exe`, PyInstaller — o cliente não precisa de Python);
+- instala o **companion** `anota-core.exe` (MCP);
+- instala o **Firefox Developer Edition** via winget quando ausente e cria o perfil dedicado `%LOCALAPPDATA%\anota.aqui\firefox-profile` com **BiDi em 9222**;
+- cria os atalhos **anota.aqui**, **Parar anota.aqui** e **anota.aqui (WhatsApp)** na Área de Trabalho e no Menu Iniciar.
+
+Dados, banco, perfil do Firefox e login do WhatsApp ficam em `%LOCALAPPDATA%\anota.aqui` e são preservados na desinstalação. Continuam manuais: login no WhatsApp (QR), chave do modelo (`opencode auth login`) e impressora térmica.
+
+Para gerar o instalador a partir do código:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
+Requisitos de build: Python + PyInstaller, Inno Setup 6 e `core\dist\anota-core.exe` compilado. Detalhes em [docs/install.md](docs/install.md).
+
 ## Rodar o console
 
 ```powershell
@@ -93,7 +124,7 @@ python tools/check-invariants.py
 
 ## Estado
 
-`v0.2.0-dev.20`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. O TS está congelado em `v0.1.0-dev.4`.
+`v0.2.0-dev.71`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. Instalador Windows por usuário (console + core + Firefox/BiDi) no release privado, atalho **Parar anota.aqui** e a jornada em vídeo na landing. O TS está congelado em `v0.1.0-dev.4`.
 
 ```powershell
 cd python

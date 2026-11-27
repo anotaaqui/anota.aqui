@@ -168,16 +168,22 @@ function Resolve-Firefox {
 }
 
 function Install-Winget {
-    param([string]$Id, [string]$Label)
-    if ($DryRun) { Write-Plan "winget install $Id"; return }
+    param([string]$Id, [string]$Label, [string]$Scope = "")
+    if ($DryRun) {
+        $suffix = if ($Scope) { " --scope $Scope" } else { "" }
+        Write-Plan "winget install $Id$suffix"
+        return
+    }
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
         throw "winget nao encontrado. Instale $Label manualmente."
     }
     Write-Info "winget install $Id"
-    $result = Invoke-Exe -Exe "winget" -ArgList @(
+    $arguments = @(
         "install", "--id", $Id, "-e",
         "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
-    ) -AllowFail
+    )
+    if ($Scope) { $arguments += @("--scope", $Scope) }
+    $result = Invoke-Exe -Exe "winget" -ArgList $arguments -AllowFail
     if ($result.Code -ne 0) {
         Write-Warn2 "winget retornou $($result.Code) para $Id (pode ja estar instalado)"
     }
@@ -238,12 +244,17 @@ function Step-Dependencies {
         $ff = Resolve-Firefox
         if (-not $ff) {
             if ($DryRun) {
-                Write-Plan "winget install Mozilla.Firefox.DeveloperEdition"
-            } elseif ($script:IsAdmin) {
-                Install-Winget "Mozilla.Firefox.DeveloperEdition" "Firefox Developer Edition"
-                $ff = Resolve-Firefox
+                Write-Plan "winget install Mozilla.Firefox.DeveloperEdition --scope user"
             } else {
-                Add-Result "Firefox Developer Edition" "WARN" "ausente; rode como admin ou instale manualmente (winget install Mozilla.Firefox.DeveloperEdition)"
+                Install-Winget "Mozilla.Firefox.DeveloperEdition" "Firefox Developer Edition" "user"
+                $ff = Resolve-Firefox
+                if (-not $ff -and $script:IsAdmin) {
+                    Install-Winget "Mozilla.Firefox.DeveloperEdition" "Firefox Developer Edition"
+                    $ff = Resolve-Firefox
+                }
+                if (-not $ff) {
+                    Add-Result "Firefox Developer Edition" "WARN" "instale com: winget install Mozilla.Firefox.DeveloperEdition"
+                }
             }
         }
         if ($ff) { Add-Result "Firefox Developer Edition" "PASS" $ff }
@@ -339,6 +350,45 @@ function Step-Binaries {
     }
 }
 
+function Step-StopShortcut {
+    Write-Head "4b/7 encerrador"
+    $src = Join-Path $script:Root "scripts\stop-anota.ps1"
+    $iconSrc = Join-Path $script:Root "site\assets\anota.ico"
+    if (-not (Test-Path -LiteralPath $src)) {
+        Add-Result "encerrador" "WARN" "scripts\stop-anota.ps1 ausente"
+        return
+    }
+    $stop = Join-Path $script:BinDir "stop-anota.ps1"
+    $icon = Join-Path $script:BinDir "anota.ico"
+    if ($DryRun) {
+        Write-Plan "copy $src -> $stop"
+        Write-Plan "criar atalhos 'Parar anota.aqui' na Area de Trabalho e no Menu Iniciar"
+        Add-Result "encerrador" "SKIP" "dry-run"
+        return
+    }
+    Copy-Item -LiteralPath $src -Destination $stop -Force
+    if (Test-Path -LiteralPath $iconSrc) {
+        Copy-Item -LiteralPath $iconSrc -Destination $icon -Force
+    }
+    $targets = @(
+        [Environment]::GetFolderPath("Desktop"),
+        (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs")
+    )
+    $shell = New-Object -ComObject WScript.Shell
+    foreach ($dir in $targets) {
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        $path = Join-Path $dir "Parar anota.aqui.lnk"
+        $shortcut = $shell.CreateShortcut($path)
+        $shortcut.TargetPath = (Get-Command powershell.exe).Source
+        $shortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $stop + '"'
+        $shortcut.WorkingDirectory = $script:BinDir
+        if (Test-Path -LiteralPath $icon) { $shortcut.IconLocation = $icon }
+        $shortcut.Description = "Encerra o console, o core e o Firefox do anota.aqui"
+        $shortcut.Save()
+    }
+    Add-Result "encerrador" "PASS" "atalhos criados"
+}
+
 function Step-Profile {
     Write-Head "5/7 perfil do Firefox e BiDi"
 
@@ -353,6 +403,7 @@ user_pref("browser.aboutConfig.showWarning", false);
 
     if ($DryRun) {
         Write-Plan "criar perfil dedicado $($script:ProfileDir)"
+        Write-Plan "criar atalho 'anota.aqui (WhatsApp)' com --remote-debugging-port 9222"
         Write-Plan "abrir Firefox com --remote-debugging-port 9222"
         Add-Result "perfil do Firefox" "SKIP" "dry-run"
         return
@@ -362,6 +413,25 @@ user_pref("browser.aboutConfig.showWarning", false);
     Set-Content -LiteralPath (Join-Path $script:ProfileDir "user.js") -Value $userJs -Encoding ASCII
     Add-Result "perfil dedicado" "PASS" $script:ProfileDir
     Add-Result "BiDi" "PASS" "ws://127.0.0.1:9222/session"
+
+    $ff = Resolve-Firefox
+    if ($ff) {
+        $shell = New-Object -ComObject WScript.Shell
+        foreach ($dir in @(
+            [Environment]::GetFolderPath("Desktop"),
+            (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs")
+        )) {
+            if (-not (Test-Path -LiteralPath $dir)) { continue }
+            $lnkPath = Join-Path $dir "anota.aqui (WhatsApp).lnk"
+            $lnk = $shell.CreateShortcut($lnkPath)
+            $lnk.TargetPath = $ff
+            $lnk.Arguments = '-profile "' + $script:ProfileDir + '" -no-remote --remote-debugging-port 9222 https://web.whatsapp.com http://127.0.0.1:8790/'
+            $lnk.WorkingDirectory = Split-Path -Parent $ff
+            $lnk.Description = "Abre o WhatsApp Web e o console no perfil dedicado, com BiDi em 9222"
+            $lnk.Save()
+        }
+        Add-Result "atalho do Firefox" "PASS" "WhatsApp + console com BiDi"
+    }
 
     if ($LaunchFirefox) {
         $ff = Resolve-Firefox
@@ -554,6 +624,26 @@ function Invoke-Uninstall {
         return 0
     }
 
+    foreach ($stop in @(
+        (Join-Path $script:BinDir "stop-anota.ps1"),
+        (Join-Path $script:Root "scripts\stop-anota.ps1")
+    )) {
+        if (Test-Path -LiteralPath $stop) {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $stop
+            break
+        }
+    }
+    foreach ($dir in @(
+        [Environment]::GetFolderPath("Desktop"),
+        (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs")
+    )) {
+        $lnk = Join-Path $dir "Parar anota.aqui.lnk"
+        if (Test-Path -LiteralPath $lnk) {
+            Remove-Item -LiteralPath $lnk -Force
+            Write-Ok "atalho removido: $lnk"
+        }
+    }
+
     $skillsDst = Join-Path $env:USERPROFILE ".config\opencode\skills"
     if (Test-Path $skillsDst) {
         foreach ($name in @("outbox-triage", "payment-flow", "delivery-status", "customer-onboarding", "whatsapp-dispatch")) {
@@ -604,6 +694,7 @@ function Main {
         Step-Dependencies
         Step-Build
         Step-Binaries
+        Step-StopShortcut
         Step-Profile
         Step-OpenCode
         Step-Verify

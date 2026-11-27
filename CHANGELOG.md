@@ -8,9 +8,13 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 ## [0.2.0-dev.71] - 2026-11-26
 
 ### Adicionado
+- Instalador Windows por usuário (Inno Setup + PyInstaller): console, companion, Firefox Developer Edition com perfil BiDi em 9222 e atalhos de iniciar/parar/WhatsApp.
+- Release privado `v0.2.0-dev.71` com o setup e `SHA256SUMS.txt`.
+- `scripts/stop-anota.ps1` e atalho **Parar anota.aqui** (encerra console, core e Firefox dedicado); integrado ao pipeline de instalação e à desinstalação.
+- `scripts/clear-demo-data.py`: remove pedidos, conversas, cardápio e avisos simulados preservando configurações e chaves.
 - Modo demonstração no console (`?demo=1`): sem polling, sem auto-reload e sem alertas de cozinha durante a gravação.
 - `scripts/seed-demo.py`: dados simulados da Cantina do Bairro (12 itens, 7 pedidos, 2 conversas, caixa de saída e alertas).
-- `scripts/demo-videos.py`: uma tomada contínua em 1360x768 a 60 fps, cursor animado, legendas explicativas, intros de 3 s no ffmpeg e seis episódios cortados por capítulo.
+- `scripts/demo-videos.py`: uma tomada contínua em 1360x768 a 60 fps, cursor animado, balões de apresentação, intros de 3 s no ffmpeg e seis episódios cortados por capítulo.
 - Jornada completa (1:42) e seis episódios na landing page, com player e playlist.
 - `scripts/publish-videos.py`: publica a jornada, os episódios e pôsteres em `site/assets/videos` e confere fps, duração e ausência de áudio.
 
@@ -22,10 +26,13 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 - Servidor aceita query string nos arquivos estáticos (`/?demo=1`).
 - Mapa isolado em contexto próprio para não sobrepor notificações e modais.
 - Cardápio em imagem aceita fotos locais do cadastro.
+- Schema do banco empacotado no console congelado (PyInstaller).
 
 ### Verificação
-- Jornada completa e seis episódios em 1360x768, 60 fps, sem áudio, com legendas.
+- Jornada completa e seis episódios em 1360x768, 60 fps, sem áudio, com balões.
 - Player da landing validado no navegador: playlist, troca de episódio e metadados.
+- Instalador testado em modo silencioso: instala, cria atalhos, abre o perfil BiDi e desinstala preservando dados.
+- SHA256 do setup: `c4991d4c7922d6339a056f3be4585d96c6d71328bdb04cc939a1d5afec2279a1`.
 
 ## [0.2.0-dev.70] - 2026-11-26
 

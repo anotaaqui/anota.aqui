@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-SCHEMA_DIR = Path(__file__).resolve().parents[2] / "core" / "schema"
+if getattr(sys, "frozen", False):
+    SCHEMA_DIR = Path(__file__).resolve().parent / "schema"
+else:
+    SCHEMA_DIR = Path(__file__).resolve().parents[2] / "core" / "schema"
 
 
 @dataclass(frozen=True, slots=True)
