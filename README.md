@@ -66,7 +66,7 @@ O instalador por usuário (sem admin) está no release privado `v0.2.0-dev.71`:
 
 - [anota-aqui-setup-0.2.0-dev.71.exe](https://github.com/anotaaqui/anota.aqui/releases/download/v0.2.0-dev.71/anota-aqui-setup-0.2.0-dev.71.exe)
 - [SHA256SUMS.txt](https://github.com/anotaaqui/anota.aqui/releases/download/v0.2.0-dev.71/SHA256SUMS.txt)
-- SHA256: `ce566dc731b2e0b4f60085439a10af148cab0e69e31f13404af0c7367657ec60`
+- SHA256: `fce152d8d9afe9031f2c97f97282ed121cc9498dcb6d3140f0d806b64a53cc87`
 
 Conferir o hash antes de abrir:
 

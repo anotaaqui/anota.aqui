@@ -33,7 +33,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 - Jornada completa e seis episódios em 1360x768, 60 fps, sem áudio, com balões.
 - Player da landing validado no navegador: playlist, troca de episódio e metadados.
 - Instalador testado em modo silencioso: instala, cria atalhos, abre o perfil BiDi e desinstala preservando dados.
-- SHA256 do setup: `ce566dc731b2e0b4f60085439a10af148cab0e69e31f13404af0c7367657ec60`.
+- SHA256 do setup: `fce152d8d9afe9031f2c97f97282ed121cc9498dcb6d3140f0d806b64a53cc87`.
 
 ## [0.2.0-dev.70] - 2026-11-26
 
