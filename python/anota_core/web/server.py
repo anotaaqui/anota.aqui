@@ -1711,10 +1711,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/whatsapp/ingest":
                 with transaction(conn):
                     result = whatsapp_inbound.ingest(conn, body)
-                try:
-                    whatsapp_supervisor.scan(conn)
-                except Exception as exc:  # noqa: BLE001
-                    print(f"[supervisor] {str(exc)[:160]}", flush=True)
+                whatsapp_supervisor.scan_async(DB_PATH)
                 moved = None
                 if result.get("thread"):
                     texts = [

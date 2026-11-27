@@ -147,6 +147,76 @@ def classify(
     return results
 
 
+SUPERVISOR_PROMPT = """Você é o atendente do restaurante e conhece o contexto da conversa.
+Leia a conversa inteira e decida o próximo passo como um atendente humano, não por palavras isoladas.
+
+Status possíveis:
+- "needs_reply": a última mensagem é do cliente e espera resposta (pergunta, pedido, dúvida, endereço, pagamento, status, reclamação ou uma confirmação que ainda pede ação).
+- "closing": a última mensagem é do cliente e encerra o assunto (agradecimento, despedida, "ok"/"sim" que só confirma, "bom apetite"); nada a responder.
+- "waiting": a última mensagem é do atendente; aguardamos o cliente.
+
+Um "sim" pode ser fechamento ou pedido de confirmação, dependendo da pergunta anterior.
+Considere o histórico e o que o cliente já pediu.
+
+Responda SOMENTE JSON válido:
+{"status": "needs_reply" | "closing" | "waiting", "reason": "explicação curta", "reply": "resposta curta se precisar, senão vazio"}
+"""
+
+
+def supervise_conversation(
+    settings: AISettings,
+    api_key: str,
+    contact_name: str,
+    messages: list[dict[str, Any]],
+    *,
+    timeout: int = 30,
+) -> dict[str, Any]:
+    transcript = [
+        {
+            "de": "cliente" if message.get("direction") == "in" else "atendente",
+            "texto": str(message.get("body") or "")[:500],
+        }
+        for message in messages[-16:]
+    ]
+    response = _post(
+        settings.base_url,
+        api_key,
+        {
+            "model": settings.model,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": SUPERVISOR_PROMPT},
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {"contato": contact_name, "conversa": transcript},
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+        },
+        timeout=timeout,
+    )
+    data = _parse_json(_content(response))
+    status = str(data.get("status") or "").strip().lower()
+    if status not in ("needs_reply", "closing", "waiting"):
+        status = "needs_reply"
+    return {
+        "status": status,
+        "label": {
+            "needs_reply": "Precisa de resposta",
+            "closing": "Fechamento",
+            "waiting": "Aguardando o cliente",
+        }[status],
+        "needs_reply": status == "needs_reply",
+        "reason": str(data.get("reason") or "").strip()[:240],
+        "reply": str(data.get("reply") or "").strip()[:600],
+        "classifier": "llm",
+        "model": settings.model,
+    }
+
+
 REPLY_PROMPT = """Você é o atendente do restaurante no WhatsApp.
 Escreva apenas a próxima mensagem do atendente, em português do Brasil.
 

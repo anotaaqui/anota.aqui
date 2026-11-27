@@ -8,7 +8,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 ## [0.2.0-dev.71] - 2026-11-26
 
 ### Adicionado
-- Supervisor de conversas: classifica a última mensagem (cliente esperando, fechamento ou aguardando o cliente), destaca “esperando” na aba Mensagens, soma no KPI e cria a notificação “Cliente esperando” com atalho para a conversa.
+- Supervisor de conversas com LLM: lê a conversa inteira e decide como atendente (cliente esperando, fechamento ou aguardando), com motivo e sugestão de resposta; a regra conservadora fica como fallback sem LLM. Selo “esperando”, KPI e notificação com atalho para a conversa.
 - Instalador Windows por usuário (Inno Setup + PyInstaller): console, companion, Firefox Developer Edition com perfil BiDi em 9222 e atalhos de iniciar/parar/WhatsApp.
 - Release privado `v0.2.0-dev.71` com o setup e `SHA256SUMS.txt`.
 - `scripts/stop-anota.ps1` e atalho **Parar anota.aqui** (encerra console, core e Firefox dedicado); integrado ao pipeline de instalação e à desinstalação.

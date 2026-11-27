@@ -460,7 +460,9 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
     from . import supervisor as conversation_supervisor
 
     for thread in ordered:
-        thread["supervisor"] = conversation_supervisor.classify(thread["messages"])
+        thread["supervisor"] = conversation_supervisor.verdict_for(
+            thread["id"], thread["messages"]
+        )
 
     by_kind: dict[str, int] = {}
     for message in rows:

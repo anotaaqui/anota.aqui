@@ -1604,7 +1604,7 @@ function whatsappInbox(data, wa) {
               <time>${clockTime(thread.last_at)}</time>
             </span>
             <span class="conv-last">${esc(thread.last_body || "")}</span>
-            <span class="conv-bottom">${kindBadge(thread.last_kind)} ${thread.supervisor && thread.supervisor.needs_reply ? `<span class="badge b-warn" title="${esc(thread.supervisor.label || "Precisa de resposta")}">esperando</span>` : ""}${thread.supervisor && thread.supervisor.status === "closing" ? `<span class="badge b-ok">fechado</span>` : ""} <span class="muted-2">${thread.count} mensagem(ns)</span></span>
+            <span class="conv-bottom">${kindBadge(thread.last_kind)} ${thread.supervisor && thread.supervisor.needs_reply ? `<span class="badge b-warn" title="${esc(thread.supervisor.label || "Precisa de resposta")}${thread.supervisor.reason ? " · " + esc(thread.supervisor.reason) : ""}${thread.supervisor.reply ? " · sugestão: " + esc(thread.supervisor.reply) : ""}">esperando</span>` : ""}${thread.supervisor && thread.supervisor.status === "closing" ? `<span class="badge b-ok">fechado</span>` : ""} <span class="muted-2">${thread.count} mensagem(ns)</span></span>
           </button>`).join("")}
       </div>
       <div class="card">
