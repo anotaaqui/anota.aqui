@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 import websocket
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
@@ -980,6 +980,104 @@ def raw_duration(path: Path) -> float:
     return float(info.get("format", {}).get("duration") or 0)
 
 
+def chapter_tag(caption: dict, marks: list[dict]) -> str:
+    index = 0
+    for position, mark in enumerate(marks):
+        if mark["at"] <= caption["start"] + 0.01:
+            index = position
+    chapter = CHAPTERS[min(index, len(CHAPTERS) - 1)]
+    return f"{index + 1:02d} · {chapter['title'].upper()}"
+
+
+def make_bubble(text: str, tag: str, index: int) -> tuple[Path, int]:
+    tag_font = ImageFont.truetype(str(WORK / "seguisb.ttf"), 11)
+    text_font = ImageFont.truetype(str(WORK / "segoeui.ttf"), 18)
+    lines: list[str] = []
+    for width in (92, 84, 76, 68, 60, 52):
+        lines = textwrap.wrap(text, width)
+        if len(lines) <= 2:
+            break
+    lines = lines[:2]
+    height = 96 if len(lines) > 1 else 78
+    tail = 16
+    image = Image.new("RGBA", (1170, height + tail), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow)
+    shadow_draw.rounded_rectangle(
+        (0, tail, 1168, tail + height - 2), radius=20, fill=(0, 0, 0, 95)
+    )
+    image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(9)))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (0, tail, 1168, tail + height - 2), radius=20, fill=(20, 17, 12, 255)
+    )
+    draw.polygon(
+        [(585 - 24, tail + 2), (585 + 24, tail + 2), (585, 0)],
+        fill=(20, 17, 12, 255),
+    )
+    draw.text((26, tail + 12), tag, font=tag_font, fill=(224, 112, 79, 255))
+    y = tail + 32
+    for line in lines:
+        draw.text((26, y), line, font=text_font, fill=(247, 243, 234, 255))
+        y += 22
+    path = WORK / f"balao-{index:02d}.png"
+    image.save(path)
+    return path, 762 - (height + tail)
+
+
+def decorate(raw: Path, captions: list[dict], marks: list[dict], output: Path) -> Path:
+    bubbles = []
+    for index, caption in enumerate(captions):
+        tag = chapter_tag(caption, marks)
+        path, top = make_bubble(caption["text"], tag, index)
+        end = caption["end"] or caption["start"] + 2.5
+        bubbles.append((path, top, caption["start"], end))
+    args: list[str] = ["-i", str(raw)]
+    for path, _, _, _ in bubbles:
+        args += ["-i", str(path)]
+    chain = (
+        "[0:v]scale=1170:650[app];"
+        "color=c=0xf7f3ea:s=1360x768:r=60[bg];"
+        "[bg]drawgrid=w=34:h=34:t=1:c=0x16140f@0.035[grid];"
+        "[grid][app]overlay=95:14[base];"
+    )
+    last = "base"
+    for index, (_, top, start, end) in enumerate(bubbles, start=1):
+        out = f"b{index}"
+        chain += (
+            f"[{last}][{index}:v]overlay=95:{top}:"
+            f"enable='between(t,{start:.2f},{end:.2f})'[{out}];"
+        )
+        last = out
+    chain += f"[{last}]format=yuv420p[v]"
+    duration = raw_duration(raw)
+    ffmpeg(
+        [
+            *args,
+            "-filter_complex",
+            chain,
+            "-map",
+            "[v]",
+            "-t",
+            f"{duration:.3f}",
+            "-r",
+            str(FPS),
+            "-c:v",
+            "libx264",
+            "-preset",
+            "medium",
+            "-crf",
+            "18",
+            "-pix_fmt",
+            "yuv420p",
+            "-an",
+            str(output),
+        ],
+        cwd=WORK,
+    )
+    return output
+
+
 def caption_filters(captions: list[dict], offset: float) -> str:
     parts: list[str] = []
     for index, caption in enumerate(captions):
@@ -1018,8 +1116,8 @@ def build(
     chain = (
         f"[1:v]trim=start={start:.3f}:end={end:.3f},setpts=PTS-STARTPTS[scene];"
         f"[0:v][scene]concat=n=2:v=1:a=0[base];"
-        f"[base]{filters}[v]"
     )
+    chain += f"[base]{filters}[v]" if filters else "[base]null[v]"
     ffmpeg(
         [
             "-i",
@@ -1194,16 +1292,20 @@ def main() -> int:
     if len(marks) != len(CHAPTERS):
         raise SystemExit(f"esperava {len(CHAPTERS)} capítulos, achei {len(marks)}")
 
+    decorated = WORK / "jornada-decorada.mp4"
+    log("compondo a moldura e os balões...")
+    decorate(raw, captions, marks, decorated)
+
     master = build(
         master_intro,
-        raw,
+        decorated,
         0.0,
         end,
-        captions,
+        [],
         4.0,
         OUTPUT / "jornada-completa.mp4",
     )
-    master_image = poster(master, 8.0, OUTPUT / "jornada-completa.jpg")
+    master_image = poster(master, 11.0, OUTPUT / "jornada-completa.jpg")
     info = probe(master)
     stream = (info.get("streams") or [{}])[0]
     master_entry = {
@@ -1229,10 +1331,10 @@ def main() -> int:
         stop = end if index == len(CHAPTERS) - 1 else max(start + 3.0, marks[index + 1]["at"] - 0.55)
         final = build(
             intros[chapter["slug"]],
-            raw,
+            decorated,
             start,
             stop,
-            captions,
+            [],
             3.0,
             OUTPUT / f"{chapter['slug']}.mp4",
         )
