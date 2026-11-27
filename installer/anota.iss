@@ -28,7 +28,7 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-CloseApplications=yes
+CloseApplications=no
 RestartApplications=no
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
@@ -57,7 +57,7 @@ Name: "{autodesktop}\Parar anota.aqui"; Filename: "{sys}\WindowsPowerShell\v1.0\
 Name: "{userstartup}\anota.aqui"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\start-installed.ps1"""; WorkingDir: "{app}"; IconFilename: "{app}\anota.ico"; Tasks: startupicon
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\post-install.ps1"""; StatusMsg: "Configurando Firefox e BiDi..."; Flags: runhidden waituntilterminated
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\post-install.ps1"""; StatusMsg: "Configurando Firefox e BiDi..."; Flags: runhidden nowait
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\scripts\start-installed.ps1"""; Description: "Abrir o anota.aqui agora"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]

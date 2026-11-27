@@ -56,14 +56,23 @@ function Resolve-Firefox {
 }
 
 $firefox = Resolve-Firefox
-if (-not $firefox) {
-    Write-Log "Firefox Developer Edition ausente; tentando winget"
-    if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
-        & winget install --id Mozilla.Firefox.DeveloperEdition -e --scope user `
-            --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 |
-            Add-Content -LiteralPath $logPath -Encoding UTF8
-        $firefox = Resolve-Firefox
+if (-not $firefox -and (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
+    Write-Log "Firefox Developer Edition ausente; winget (timeout 180s)"
+    $arguments = @(
+        "install", "--id", "Mozilla.Firefox.DeveloperEdition", "-e",
+        "--scope", "user", "--silent",
+        "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
+    )
+    $process = Start-Process -FilePath "winget.exe" -ArgumentList $arguments -WindowStyle Hidden `
+        -RedirectStandardOutput (Join-Path $logDir "winget.out.log") `
+        -RedirectStandardError (Join-Path $logDir "winget.err.log") -PassThru
+    if (-not $process.WaitForExit(180000)) {
+        Write-Log "winget nao terminou em 180s; encerrando"
+        try { $process.Kill() } catch { }
+    } else {
+        Write-Log "winget terminou com codigo $($process.ExitCode)"
     }
+    $firefox = Resolve-Firefox
 }
 
 New-Item -ItemType Directory -Force -Path $profile | Out-Null

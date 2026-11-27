@@ -38,6 +38,7 @@ from ..whatsapp import bidi as whatsapp_bidi
 from ..whatsapp import composer as whatsapp_composer
 from ..whatsapp import contacts as whatsapp_contacts
 from ..whatsapp import inbound as whatsapp_inbound
+from ..whatsapp import supervisor as whatsapp_supervisor
 from ..whatsapp import settings as whatsapp_settings
 from ..whatsapp import menu_card as whatsapp_menu_card
 from ..whatsapp.composer import ComposerError
@@ -1710,6 +1711,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/whatsapp/ingest":
                 with transaction(conn):
                     result = whatsapp_inbound.ingest(conn, body)
+                try:
+                    whatsapp_supervisor.scan(conn)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[supervisor] {str(exc)[:160]}", flush=True)
                 moved = None
                 if result.get("thread"):
                     texts = [
@@ -2134,6 +2139,9 @@ def main() -> int:
             args=(DB_PATH,),
             daemon=True,
         ).start()
+    threading.Thread(
+        target=whatsapp_supervisor.run_forever, args=(DB_PATH,), daemon=True
+    ).start()
     if os.environ.get("ANOTA_BIDI", "1") != "0":
         threading.Thread(target=whatsapp_bidi.run_forever, args=(DB_PATH,), daemon=True).start()
     if os.environ.get("ANOTA_AI", "1") != "0":

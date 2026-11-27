@@ -8,7 +8,7 @@ Para uma máquina de restaurante, use o setup por usuário (não exige admin nem
 
 - Release privado: `v0.2.0-dev.71`
 - Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe` (58,75 MB)
-- SHA256: `c4991d4c7922d6339a056f3be4585d96c6d71328bdb04cc939a1d5afec2279a1`
+- SHA256: `ce566dc731b2e0b4f60085439a10af148cab0e69e31f13404af0c7367657ec60`
 - Hashes: `SHA256SUMS.txt` no mesmo release
 
 ```powershell

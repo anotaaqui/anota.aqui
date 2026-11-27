@@ -1142,6 +1142,7 @@ body.kitchen-mode .ticket-items { font-size: 13px; }
 .toasts { position: fixed; right: 18px; bottom: 18px; display: grid; gap: 8px; z-index: 40; }.toast { min-width: 220px; max-width: 380px; padding: 10px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); box-shadow: var(--shadow); font-size: 12.5px; animation: toast-in .18s ease; }
 .toast.ok { border-color: color-mix(in srgb, var(--ok) 40%, var(--border)); }
 .toast.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+.toast.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .toast.kitchen {
   min-width: 290px;
   border-color: color-mix(in srgb, var(--warn) 48%, var(--border));

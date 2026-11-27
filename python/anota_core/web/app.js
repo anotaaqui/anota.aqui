@@ -666,6 +666,7 @@ function overview(data) {
     ${kpi("Rascunhos", count(m.drafts || 0), "Aguardando definição", "orders")}
     ${kpi("A receber", count(m.receivable), `${money(m.receivable_cents)} a confirmar`, "money")}
     ${kpi("Fila de mensagens", count(m.unanswered), m.oldest_unanswered_at ? `Mais antiga ${relative(m.oldest_unanswered_at)}` : "Tudo em dia", "inbox")}
+    ${data.whatsapp && data.whatsapp.stats && data.whatsapp.stats.needs_reply ? kpi("Clientes esperando", count(data.whatsapp.stats.needs_reply), "Sem resposta do atendente", "inbox") : ""}
   </div>
 
   <div class="card" style="margin-bottom:16px">
@@ -1588,7 +1589,7 @@ function whatsappInbox(data, wa) {
   return `
   <div class="page-head">
     <div><h2>Mensagens</h2><p>Conversas lidas do WhatsApp Web e triagem automática.</p></div>
-    <div class="hint muted-2">${stats.inbound || 0} recebidas · ${stats.attention || 0} para olhar</div>
+    <div class="hint muted-2">${stats.inbound || 0} recebidas · ${stats.attention || 0} para olhar${stats.needs_reply ? ` · <strong style="color:var(--warn)">${stats.needs_reply} esperando</strong>` : ""}</div>
   </div>
   ${waTabs(wa, "inbox")}
   ${threads.length ? `
@@ -1603,7 +1604,7 @@ function whatsappInbox(data, wa) {
               <time>${clockTime(thread.last_at)}</time>
             </span>
             <span class="conv-last">${esc(thread.last_body || "")}</span>
-            <span class="conv-bottom">${kindBadge(thread.last_kind)} <span class="muted-2">${thread.count} mensagem(ns)</span></span>
+            <span class="conv-bottom">${kindBadge(thread.last_kind)} ${thread.supervisor && thread.supervisor.needs_reply ? `<span class="badge b-warn" title="${esc(thread.supervisor.label || "Precisa de resposta")}">esperando</span>` : ""}${thread.supervisor && thread.supervisor.status === "closing" ? `<span class="badge b-ok">fechado</span>` : ""} <span class="muted-2">${thread.count} mensagem(ns)</span></span>
           </button>`).join("")}
       </div>
       <div class="card">
@@ -4373,7 +4374,13 @@ document.addEventListener("click", async (event) => {
       }
       state.notifOpen = false;
       $("#notif-panel").hidden = true;
-      if (item.kind === "mp_pix") {
+      if (item.payload && item.payload.kind === "customer_waiting" && item.payload.thread_id) {
+        state.msgThread = item.payload.thread_id;
+        state.msgMode = "inbox";
+        location.hash = "#/messages";
+        render();
+        toast(`${item.title} · ${item.body}`, "warn");
+      } else if (item.kind === "mp_pix") {
         if (!state.mpData) await loadMp(state.mpDays);
         openPixModal(item);
       } else {

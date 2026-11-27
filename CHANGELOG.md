@@ -8,6 +8,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 ## [0.2.0-dev.71] - 2026-11-26
 
 ### Adicionado
+- Supervisor de conversas: classifica a última mensagem (cliente esperando, fechamento ou aguardando o cliente), destaca “esperando” na aba Mensagens, soma no KPI e cria a notificação “Cliente esperando” com atalho para a conversa.
 - Instalador Windows por usuário (Inno Setup + PyInstaller): console, companion, Firefox Developer Edition com perfil BiDi em 9222 e atalhos de iniciar/parar/WhatsApp.
 - Release privado `v0.2.0-dev.71` com o setup e `SHA256SUMS.txt`.
 - `scripts/stop-anota.ps1` e atalho **Parar anota.aqui** (encerra console, core e Firefox dedicado); integrado ao pipeline de instalação e à desinstalação.
@@ -32,7 +33,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 - Jornada completa e seis episódios em 1360x768, 60 fps, sem áudio, com balões.
 - Player da landing validado no navegador: playlist, troca de episódio e metadados.
 - Instalador testado em modo silencioso: instala, cria atalhos, abre o perfil BiDi e desinstala preservando dados.
-- SHA256 do setup: `c4991d4c7922d6339a056f3be4585d96c6d71328bdb04cc939a1d5afec2279a1`.
+- SHA256 do setup: `ce566dc731b2e0b4f60085439a10af148cab0e69e31f13404af0c7367657ec60`.
 
 ## [0.2.0-dev.70] - 2026-11-26
 

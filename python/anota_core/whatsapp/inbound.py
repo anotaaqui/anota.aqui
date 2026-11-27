@@ -457,6 +457,11 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
     for thread in ordered:
         thread["messages"] = thread["messages"][-60:]
 
+    from . import supervisor as conversation_supervisor
+
+    for thread in ordered:
+        thread["supervisor"] = conversation_supervisor.classify(thread["messages"])
+
     by_kind: dict[str, int] = {}
     for message in rows:
         if message["direction"] == "in":
@@ -471,5 +476,14 @@ def overview(conn: sqlite3.Connection, *, limit: int = 40) -> dict[str, Any]:
                 1 for message in rows if message["needs_attention"] and message["direction"] == "in"
             ),
             "by_kind": by_kind,
+            "needs_reply": sum(
+                1 for thread in ordered if thread["supervisor"]["needs_reply"]
+            ),
+            "closing": sum(
+                1 for thread in ordered if thread["supervisor"]["status"] == "closing"
+            ),
+            "waiting_client": sum(
+                1 for thread in ordered if thread["supervisor"]["status"] == "waiting"
+            ),
         },
     }
