@@ -153,8 +153,12 @@ function Resolve-Firefox {
         if (Test-Path $hive) {
             Get-ChildItem $hive -ErrorAction SilentlyContinue | ForEach-Object {
                 $props = Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue
-                if ($props -and $props.DisplayName -like "*Firefox Developer*" -and $props.DisplayIcon) {
-                    $candidates += (($props.DisplayIcon -split ",")[0]).Trim('"')
+                if ($props) {
+                    $display = $props.PSObject.Properties['DisplayName']
+                    $icon = $props.PSObject.Properties['DisplayIcon']
+                    if ($display -and $icon -and $display.Value -like "*Firefox Developer*") {
+                        $candidates += (($icon.Value -split ",")[0]).Trim('"')
+                    }
                 }
             }
         }
