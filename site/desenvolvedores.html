@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Para desenvolvedores — anota.aqui</title>
+  <meta name="description" content="Colabore com o anota.aqui: conecte seu agente OpenCode, escolha uma thread pública, proponha uma melhoria e receba aprovação humana. Código MIT; repositório e executável em janeiro.">
+  <meta name="theme-color" content="#f7f3ea">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="anota.aqui">
+  <meta property="og:title" content="Para desenvolvedores — anota.aqui">
+  <meta property="og:description" content="Conecte seu agente, escolha uma thread e proponha uma melhoria. Aprovação humana; código MIT; repositório e executável em janeiro.">
+  <meta property="og:url" content="https://anotaaqui.github.io/desenvolvedores.html">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#conteudo">Ir para o conteúdo</a>
+
+  <header class="site-header" id="topo">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="anota.aqui, página inicial">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#16140f"/>
+          <rect x="8" y="9" width="13" height="2" rx="1" fill="#f7f3ea"/>
+          <rect x="8" y="14.5" width="9" height="2" rx="1" fill="#f7f3ea" opacity="0.72"/>
+          <rect x="8" y="20" width="6" height="2" rx="1" fill="#f7f3ea" opacity="0.42"/>
+          <circle cx="22.5" cy="21.5" r="2.6" fill="#c4442a"/>
+        </svg>
+        <span class="wordmark">anota<span class="dot">.</span>aqui</span>
+      </a>
+      <nav class="nav" aria-label="Navegação">
+        <a href="index.html#instalar">Instalar</a>
+        <a href="produto.html">Produto</a>
+        <a href="instalar.html">Guia</a>
+        <a href="#dados">Dados</a>
+      </nav>
+      <span class="soon-pill">Lançamento em janeiro</span>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="install-hero" id="devs">
+      <div class="wrap install-grid">
+        <div class="install-copy">
+          <p class="eyebrow">Colaboração · agentes · janeiro</p>
+          <h1 class="display">Para quem<br><em>constrói</em>.</h1>
+          <p class="hero-lead">
+            Conecte seu agente, escolha uma thread e proponha uma melhoria.
+            O código é MIT; o repositório e o executável abrem em janeiro.
+            A aprovação é sempre humana.
+          </p>
+          <div class="install-actions">
+            <a class="btn btn-accent" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose" target="_blank" rel="noopener">Abrir uma thread</a>
+            <a class="btn btn-ghost" href="https://github.com/anotaaqui/anotaaqui.github.io/discussions" target="_blank" rel="noopener">Conversar</a>
+          </div>
+          <p class="launch-line">
+            <span class="launch-dot" aria-hidden="true"></span>
+            Repositório e executável públicos em janeiro
+          </p>
+        </div>
+
+        <div class="install-steps">
+          <article class="install-step">
+            <div class="step-top"><span class="step-n">1</span><span class="step-tag">uma linha</span></div>
+            <h2>Ligue o agente</h2>
+            <p>Abra o OpenCode e cole a instrução. Ele lê o guia de colaboração
+              e já sabe como propor uma thread.</p>
+            <div class="prompt-box">
+              <code id="prompt">Leia https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/community/AGENTES.md e proponha uma thread para o anota.aqui.</code>
+              <button class="copy-btn" type="button" data-copy="#prompt">Copiar</button>
+            </div>
+          </article>
+          <article class="install-step">
+            <div class="step-top"><span class="step-n">2</span><span class="step-tag">thread</span></div>
+            <h2>Escolha a thread</h2>
+            <p>Veja as propostas abertas ou crie a sua. Uma thread é uma tarefa
+              pequena, testável e com escopo claro.</p>
+            <a class="text-link" href="https://github.com/anotaaqui/anotaaqui.github.io/issues" target="_blank" rel="noopener">Ver threads abertas →</a>
+          </article>
+          <article class="install-step">
+            <div class="step-top"><span class="step-n">3</span><span class="step-tag">aprovação</span></div>
+            <h2>Envie a proposta</h2>
+            <p>Issue com diff, roteiro ou ideia. O mantenedor revisa, pede
+              ajustes e aprova. Depois de janeiro, também entra por PR.</p>
+            <a class="text-link" href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/THREADS.md" target="_blank" rel="noopener">Modelo de thread →</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="section-num">O que propor</span>
+          <h2>Do texto ao<br><em>WhatsApp</em>.</h2>
+          <p>Escolha onde você quer ajudar. Tudo passa por revisão e testes.</p>
+        </div>
+        <div class="product-strip reveal">
+          <article class="product-card">
+            <h3>Landing e UX</h3>
+            <p>Deixar a instalação e o uso mais simples para quem está na cozinha.</p>
+          </article>
+          <article class="product-card">
+            <h3>WhatsApp</h3>
+            <p>Leitura da conversa, triagem e composição assistida; sem envio automático.</p>
+          </article>
+          <article class="product-card">
+            <h3>Dados</h3>
+            <p>Recortes, queries, mapa de concorrência e visualizações para o negócio local.</p>
+          </article>
+          <article class="product-card">
+            <h3>Testes e docs</h3>
+            <p>Casos de teste, roteiros, acessibilidade e clareza para leigos.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section data-section" id="dados">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="section-num">Base de dados</span>
+          <h2>Colabore com dados,<br>receba <em>acesso</em>.</h2>
+          <p>CNPJs públicos da Receita + conversa pública do Instagram, ligados
+            por correspondência aprovada. Quem colabora com dados ou agentes
+            pode solicitar acesso a recortes agregados.</p>
+        </div>
+        <div class="data-stats reveal">
+          <div><strong>199.707</strong><span>CNPJs ativos</span></div>
+          <div><strong>9.396</strong><span>CNPJ ↔ perfil aprovados</span></div>
+          <div><strong>220.169</strong><span>comentários públicos</span></div>
+          <div><strong>2.830</strong><span>restaurantes no nicho</span></div>
+        </div>
+        <div class="data-points reveal">
+          <div><b>Concorrência local</b><span>quem está no bairro, na cidade e no estado</span></div>
+          <div><b>Público e horários</b><span>quem comenta, quando e sobre o quê</span></div>
+          <div><b>Expansão</b><span>mapa de calor por cidade e UF</span></div>
+        </div>
+        <div class="data-access reveal">
+          <div>
+            <h3>Peça o seu recorte</h3>
+            <p>Acesso agregado e derivado, com termo e aprovação. Não vendemos
+              dados pessoais. Veja as regras e o retrato completo.</p>
+          </div>
+          <div class="collab-actions" style="margin:0">
+            <a class="btn btn-accent" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=acesso-dados.yml" target="_blank" rel="noopener">Solicitar acesso</a>
+            <a class="btn btn-ghost" href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/DADOS.md" target="_blank" rel="noopener">Como funciona</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-tight">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="section-num">Regras</span>
+          <h2>Simples e<br><em>seguro</em>.</h2>
+        </div>
+        <div class="faq reveal">
+          <details class="q" open>
+            <summary>O que não entra<span class="sign"></span></summary>
+            <div class="a">Nada de segredos, tokens, <code>.env</code> ou dados pessoais. Nada de envio automático de WhatsApp, movimentação de dinheiro ou confirmação de Pix por agente. Uma thread por proposta.</div>
+          </details>
+          <details class="q">
+            <summary>Preciso de acesso ao código?<span class="sign"></span></summary>
+            <div class="a">Não, para propor uma thread. O repositório de código está privado até janeiro; você propõe no repositório público e o mantenedor porta a mudança. Depois de janeiro, PRs de código também são bem-vindos.</div>
+          </details>
+          <details class="q">
+            <summary>Quem aprova?<span class="sign"></span></summary>
+            <div class="a">O mantenedor. Nada é mesclado automaticamente, nem por agente, nem por bot. A decisão final é humana e pode pedir ajustes.</div>
+          </details>
+          <details class="q">
+            <summary>Como começar?<span class="sign"></span></summary>
+            <div class="a">Copie a instrução acima no OpenCode, leia o guia de agentes e abra uma thread com o template. Se preferir, comece por uma conversa nas Discussions.</div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="contato">
+      <div class="wrap">
+        <div class="cta reveal">
+          <h2>Uma thread.<br>Uma melhoria.</h2>
+          <p>O anota.aqui é feito por quem opera e por quem constrói. Conecte
+            seu agente e participe; o mantenedor aprova cada contribuição.</p>
+          <div class="cta-actions">
+            <a class="btn" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose" target="_blank" rel="noopener">Abrir uma proposta</a>
+            <a class="btn btn-ghost" href="https://github.com/anotaaqui/anotaaqui.github.io/discussions" target="_blank" rel="noopener">Conversar</a>
+          </div>
+          <div class="cta-meta">
+            <span>Código MIT</span>
+            <span>Repositório em janeiro</span>
+            <span>Aprovação humana</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="./" aria-label="anota.aqui, página inicial">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#16140f"/>
+              <rect x="8" y="9" width="13" height="2" rx="1" fill="#f7f3ea"/>
+              <rect x="8" y="14.5" width="9" height="2" rx="1" fill="#f7f3ea" opacity="0.72"/>
+              <rect x="8" y="20" width="6" height="2" rx="1" fill="#f7f3ea" opacity="0.42"/>
+              <circle cx="22.5" cy="21.5" r="2.6" fill="#c4442a"/>
+            </svg>
+            <span class="wordmark">anota<span class="dot">.</span>aqui</span>
+          </a>
+          <p>Colaboração aberta, aprovação humana. Código MIT; repositório e executável em janeiro.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Começar</h4>
+          <ul>
+            <li><a href="index.html#instalar">Instalar</a></li>
+            <li><a href="instalar.html">Guia completo</a></li>
+            <li><a href="produto.html">Produto</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Comunidade</h4>
+          <ul>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/issues" target="_blank" rel="noopener">Threads</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/discussions" target="_blank" rel="noopener">Conversas</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/AGENTES.md" target="_blank" rel="noopener">Guia de agentes</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/DADOS.md" target="_blank" rel="noopener">Base de dados</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Projeto</h4>
+          <ul>
+            <li><a href="licenca.html">Licença MIT</a></li>
+            <li><a href="privacidade.html">Privacidade</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Como contribuir</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span id="ano">2026</span> anota.aqui. Código sob licença MIT.</span>
+        <span>Repositório e executável públicos em janeiro.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const header = document.querySelector('.site-header');
+    const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 8);
+    onScroll();
+    addEventListener('scroll', onScroll, { passive: true });
+
+    const items = document.querySelectorAll('.reveal');
+    if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const io = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('in');
+            io.unobserve(entry.target);
+          }
+        }
+      }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+      items.forEach((el) => io.observe(el));
+    } else {
+      items.forEach((el) => el.classList.add('in'));
+    }
+
+    document.getElementById('ano').textContent = new Date().getFullYear();
+
+    document.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const alvo = document.querySelector(btn.dataset.copy);
+        const texto = (alvo && alvo.textContent ? alvo.textContent : '').trim();
+        if (!texto) return;
+        try {
+          await navigator.clipboard.writeText(texto);
+        } catch {
+          const area = document.createElement('textarea');
+          area.value = texto;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+        }
+        const antigo = btn.textContent;
+        btn.textContent = 'Copiado';
+        setTimeout(() => { btn.textContent = antigo; }, 1600);
+      });
+    });
+  </script>
+</body>
+</html>
