@@ -53,6 +53,7 @@ from ..maps import data as map_data
 from ..maps import geocode as map_geocode
 from ..money import brl_to_cents, cents_to_brl
 from ..notifications import notify_transition, public_base
+from .. import informativos
 from ..orders import address as order_address
 from ..orders import ai as orders_ai
 from ..orders import correction as order_correction
@@ -84,6 +85,8 @@ from ..payments.settings import (
     snapshot,
 )
 from ..version import PRODUCT_NAME, PRODUCT_VERSION
+from ..agent import chat as agent_chat
+from ..agent.tools import build_tools
 
 HERE = Path(__file__).resolve().parent
 CONSOLE_LABEL = "v1.0 - Saulo Catharino"
@@ -1196,6 +1199,29 @@ def _mp_poll_loop() -> None:
         time.sleep(interval)
 
 
+def _informativos_loop() -> None:
+    """Consulta o repositório público de informativos a cada 30 minutos."""
+    time.sleep(20)
+    while True:
+        conn = None
+        try:
+            conn = _conn()
+            resultado = informativos.sync(conn)
+            if resultado.get("novos"):
+                print(
+                    f"[informativos] {resultado['novos']} novo(s) na central de notificações",
+                    flush=True,
+                )
+            elif resultado.get("erro"):
+                print(f"[informativos] {resultado['erro']}", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"[informativos] {str(error)[:120]}", flush=True)
+        finally:
+            if conn is not None:
+                conn.close()
+        time.sleep(30 * 60)
+
+
 TRACK_STEPS = [
     (("paid_confirmed",), "Confirmado"),
     (("dispatched", "in_production"), "Em preparo"),
@@ -1381,6 +1407,47 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
+        if path_only == "/api/agent/status":
+            conn = _conn()
+            try:
+                cfg = ai_settings.snapshot(conn)
+                if cfg.get("configured"):
+                    tools, _ = build_tools(conn)
+                    self._json(200, {
+                        "ok": True,
+                        "disponivel": True,
+                        "modo": "deepseek",
+                        "configurado": True,
+                        "modelo": cfg.get("model"),
+                        "provider": cfg.get("provider"),
+                        "ferramentas": [tool["function"]["name"] for tool in tools],
+                    })
+                else:
+                    from ..agent import opencode as agent_opencode
+                    if agent_opencode.available():
+                        self._json(200, {
+                            "ok": True,
+                            "configurado": False,
+                            **agent_opencode.status(),
+                        })
+                    else:
+                        self._json(200, {
+                            "ok": True,
+                            "disponivel": False,
+                            "modo": "nenhum",
+                            "configurado": False,
+                            "modelo": None,
+                            "ferramentas": [],
+                            "dica": (
+                                "Configure a chave do DeepSeek ou instale o OpenCode "
+                                "para conversar com o agente."
+                            ),
+                        })
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"ok": False, "erro": str(error)})
+            finally:
+                conn.close()
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/notifications":
             params = urllib.parse.parse_qs(parsed.query)
@@ -1520,6 +1587,21 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             path = self.path
 
+            if path == "/api/agent/chat":
+                try:
+                    resultado = agent_chat.ask(
+                        conn,
+                        body.get("messages") or [],
+                        context=body.get("context") or {},
+                        state=app_data(conn),
+                    )
+                    self._json(200, resultado)
+                except Exception as error:  # noqa: BLE001
+                    self._json(500, {
+                        "ok": False,
+                        "erro": f"{type(error).__name__}: {error}"[:500],
+                    })
+                return
             if path == "/api/seed":
                 self._json(200, seed_demo(conn))
                 return
@@ -1999,6 +2081,21 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/informativos/sync":
+                try:
+                    resultado = informativos.sync(conn, force=True)
+                    self._json(
+                        200,
+                        {
+                            **resultado,
+                            "unread": unread_count(conn),
+                            "items": list_alerts(conn, limit=30),
+                        },
+                    )
+                except Exception as error:  # noqa: BLE001
+                    self._json(500, {"ok": False, "erro": f"{type(error).__name__}: {error}"[:400]})
+                return
+
             match = re.fullmatch(r"/api/orders/([^/]+)/(transition|confirm|charge|adjust|cancel|refund|settle|print|address|correct)", path)
             if match:
                 order_id, action = match.groups()
@@ -2123,6 +2220,8 @@ def main() -> int:
         threading.Thread(target=_mp_poll_loop, daemon=True).start()
     threading.Thread(target=_geocode_loop, daemon=True).start()
     threading.Thread(target=_correction_loop, daemon=True).start()
+    if os.environ.get("ANOTA_INFORMATIVOS", "1") != "0":
+        threading.Thread(target=_informativos_loop, daemon=True).start()
     if os.environ.get("ANOTA_PRINT", "1") != "0":
         threading.Thread(target=printing.worker_loop, daemon=True).start()
     if os.environ.get("ANOTA_AUTO_UPDATE", "1") != "0":

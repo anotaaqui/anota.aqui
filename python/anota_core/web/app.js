@@ -176,16 +176,18 @@ const THEMES = [
 ];
 
 const VIEW_META = {
-  overview: ["Visão geral", "Pedidos, pagamentos e mensagens em um só lugar."],
-  orders: ["Pedidos", "Acompanhe e avance cada pedido."],
+  messages: ["Mensagens", "Conversas classificadas, sugestões e caixa de saída."],
   kitchen: ["Cozinha", "Produção em tempo real, por etapa."],
-  messages: ["Mensagens", "Leitura, triagem e caixa de saída do WhatsApp."],
+  transactions: ["Transações", "Pedidos, pagamentos e Mercado Pago."],
+  status: ["Status", "O turno em números, filas e atenção."],
+  settings: ["Configurações", "O básico agora; módulos avançados quando precisar."],
+  overview: ["Status", "O turno em números, filas e atenção."],
+  orders: ["Transações", "Pedidos, pagamentos e Mercado Pago."],
   map: ["Mapas", "Clientes e entregas no mapa."],
   indicators: ["Indicadores", "Atendimento, horários, cozinha e entrega em números."],
   menu: ["Cardápio", "Categorias, itens e setores de produção."],
   payments: ["Pagamentos", "Manual com declaração do administrador ou Mercado Pago."],
   mp: ["Mercado Pago", "Transações Pix da conta, independentes dos pedidos."],
-  settings: ["Ajustes", "Operação local, dados e demonstração."],
 };
 
 const ICONS = {
@@ -300,8 +302,9 @@ if (DEMO_MODE) { document.title = "anota.aqui — demonstração"; document.getE
 
 const state = {
   data: null,
-  view: location.hash.replace("#/", "") || "overview",
+  view: location.hash.replace("#/", "") || "messages",
   filter: "all",
+  txTab: "orders",
   msgTab: "all",
   msgMode: null,
   msgThread: null,
@@ -342,6 +345,10 @@ const state = {
   indicatorDays: 30,
   indicatorLoading: false,
   settingsTab: "general",
+  agentLog: [],
+  agentOpen: true,
+  agentBusy: false,
+  agentInfo: null,
   mapData: null,
   mapFilter: "todo",
   mapInstance: null,
@@ -354,8 +361,10 @@ const state = {
 };
 
 function viewFromHash() {
-  const value = location.hash.replace("#/", "");
-  return VIEW_META[value] ? value : "overview";
+  let value = location.hash.replace("#/", "");
+  if (value === "overview") value = "status";
+  if (value === "orders") value = "transactions";
+  return VIEW_META[value] ? value : "messages";
 }
 
 async function api(path, body) {
@@ -596,18 +605,34 @@ function render() {
   $("#page-sub").textContent = subtitle;
   $("#sb-version").textContent = data.console?.label || `v${data.version}`;
 
-  $$(".nav a").forEach((link) => link.classList.toggle("active", link.dataset.nav === state.view));
+  const navView = ["transactions", "orders", "payments", "mp"].includes(state.view)
+    ? "transactions"
+    : ["status", "overview"].includes(state.view)
+      ? "status"
+      : ["settings", "menu", "map", "indicators"].includes(state.view)
+        ? "settings"
+        : state.view;
+  $$(".nav a").forEach((link) => link.classList.toggle("active", link.dataset.nav === navView));
 
   const openOrders = data.orders.filter((order) => !["delivered", "picked_up", "canceled", "refunded"].includes(order.status));
   const kitchenOrders = data.orders.filter((order) => !order.address_pending && ["paid_confirmed", "dispatched", "in_production", "ready"].includes(order.status));
-  $("#nav-orders").textContent = openOrders.length ? String(openOrders.length) : "";
-  $("#nav-kitchen").textContent = kitchenOrders.length ? String(kitchenOrders.length) : "";
-  $("#nav-messages").textContent = data.metrics.unanswered ? String(data.metrics.unanswered) : "";
-  $("#nav-mp").style.display = data.mp.configured || data.mp.source !== "empty" || data.expenses.month_count ? "" : "none";
-  $("#demo-btn").textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
-  if (DEMO_MODE) $("#demo-btn").style.display = "none";
+  const navTx = $("#nav-transactions");
+  if (navTx) navTx.textContent = openOrders.length ? String(openOrders.length) : "";
+  const navKitchen = $("#nav-kitchen");
+  if (navKitchen) navKitchen.textContent = kitchenOrders.length ? String(kitchenOrders.length) : "";
+  const navMessages = $("#nav-messages");
+  if (navMessages) navMessages.textContent = data.metrics.unanswered ? String(data.metrics.unanswered) : "";
+  const demoBtn = $("#demo-btn");
+  if (demoBtn) {
+    demoBtn.textContent = data.orders.length ? "Recriar demonstração" : "Criar demonstração";
+    if (DEMO_MODE) demoBtn.style.display = "none";
+  }
 
-  const views = { overview, orders, kitchen, messages, map: mapsView, indicators, menu, payments, mp, settings };
+  const views = {
+    messages, kitchen, transactions, status, settings,
+    menu, map: mapsView, indicators, payments, mp,
+    overview: status, orders: transactions,
+  };
   const messageBox = state.view === "messages" ? document.querySelector(".wa-messages") : null;
   const stickToBottom = messageBox
     ? messageBox.scrollHeight - messageBox.scrollTop - messageBox.clientHeight < 48
@@ -620,7 +645,8 @@ function render() {
     });
   }
   renderDrawer();
-  if (state.view === "mp") {
+  const mpVisible = state.view === "mp" || (state.view === "transactions" && state.txTab === "mp");
+  if (mpVisible) {
     if (state.mpTab === "out") ensureExpenses();
     else applyMpFilter();
   }
@@ -716,6 +742,35 @@ function overview(data) {
   </div>`;
 }
 
+function status(data) {
+  return overview(data);
+}
+
+function txTabs() {
+  const tab = state.txTab || "orders";
+  const tabs = [
+    ["orders", "Pedidos"],
+    ["payments", "Pagamentos"],
+    ["mp", "Mercado Pago"],
+  ];
+  return `<div class="tabs tx-tabs" role="tablist" aria-label="Transações">
+    ${tabs.map(([id, label]) => `<button class="tab ${tab === id ? "active" : ""}" data-action="tx-tab" data-tab="${id}" role="tab" aria-selected="${tab === id}">${label}</button>`).join("")}
+  </div>`;
+}
+
+function transactions(data) {
+  const tab = state.txTab || "orders";
+  const body = tab === "payments"
+    ? payments(data, true)
+    : tab === "mp"
+      ? mp(data, true)
+      : orders(data, true);
+  return `
+  <div class="page-head"><div><h2>Transações</h2><p>Pedidos, pagamentos e Pix da conta em um só lugar.</p></div></div>
+  ${txTabs()}
+  ${body}`;
+}
+
 function filterOrders(orders, filter) {
   switch (filter) {
     case "open": return orders.filter((o) => !["delivered", "picked_up", "canceled", "refunded"].includes(o.status));
@@ -739,7 +794,7 @@ function filterOrders(orders, filter) {
   }
 }
 
-function orders(data) {
+function orders(data, embedded = false) {
   const list = filterOrders(data.orders, state.filter);
   const receivable = filterOrders(data.orders, "receivable");
   const receivableTotal = receivable.reduce((sum, order) => sum + order.total_cents, 0);
@@ -751,7 +806,7 @@ function orders(data) {
       ? ` · ${money(invoicedTotal)} faturado`
       : "";
   return `
-  <div class="page-head"><div><h2>Pedidos</h2><p>${list.length} de ${data.orders.length} pedidos${summary}</p></div></div>
+  ${embedded ? "" : `<div class="page-head"><div><h2>Pedidos</h2><p>${list.length} de ${data.orders.length} pedidos${summary}</p></div></div>`}
   <div class="toolbar">
     ${FILTERS.map((filter) => `<button class="chip ${state.filter === filter.id ? "active" : ""}" data-action="filter" data-filter="${filter.id}">${filter.label}</button>`).join("")}
   </div>
@@ -1675,11 +1730,11 @@ function menu(data) {
   </div>`;
 }
 
-function payments(data) {
+function payments(data, embedded = false) {
   const policy = data.payments.policy;
   const manual = policy.mode === "manual";
   return `
-  <div class="page-head"><div><h2>Pagamentos</h2><p>Escolha como o pagamento é confirmado.</p></div></div>
+  ${embedded ? "" : `<div class="page-head"><div><h2>Pagamentos</h2><p>Escolha como o pagamento é confirmado.</p></div></div>`}
   <div class="grid two-even">
     <div class="card">
       <div class="card-head"><h3>Modo de confirmação</h3><span class="hint">${MODE[policy.mode]}</span></div>
@@ -2401,12 +2456,28 @@ function settings(data) {
     ["general", "Geral"],
     ["kitchen", "Cozinha"],
     ["service", "Atendimento"],
+    ["modules", "Módulos"],
     ["system", "Sistema"],
   ];
   return `
-  <div class="page-head"><div><h2>Ajustes</h2><p>Configurações organizadas por área.</p></div></div>
+  <div class="page-head"><div><h2>Configurações</h2><p>O básico agora; módulos avançados quando precisar.</p></div></div>
   <div class="toolbar">
     ${settingsTabs.map(([id, label]) => `<button class="chip ${state.settingsTab === id ? "active" : ""}" data-action="settings-tab" data-tab="${id}">${label}</button>`).join("")}
+  </div>
+
+  <div class="card" style="margin-bottom:16px" data-settings-group="modules">
+    <div class="card-head"><h3>Módulos opcionais</h3><span class="hint">nada foi removido</span></div>
+    <div class="card-body">
+      <p class="help" style="margin:0 0 14px">O console abre no básico. Ligue aqui o que precisar — cada módulo continua com a tela completa.</p>
+      <div class="module-grid">
+        <a class="module-card" href="#/menu"><strong>Cardápio</strong><span>Categorias, itens e setores de produção.</span></a>
+        <a class="module-card" href="#/map"><strong>Mapas</strong><span>Clientes e entregas no mapa.</span></a>
+        <a class="module-card" href="#/indicators"><strong>Indicadores</strong><span>Atendimento, horários, cozinha e entrega.</span></a>
+        <a class="module-card" href="#/payments"><strong>Pagamentos</strong><span>Política de confirmação e Mercado Pago.</span></a>
+        <a class="module-card" href="#/mp"><strong>Mercado Pago</strong><span>Transações Pix da conta.</span></a>
+        <button class="module-card" data-action="demo"><strong>Demonstração</strong><span>Recriar pedidos e mensagens de exemplo.</span></button>
+      </div>
+    </div>
   </div>
 
   <div class="card" style="margin-bottom:16px" id="restaurante" data-settings-group="general">
@@ -2610,7 +2681,191 @@ function settings(data) {
         <button class="btn" data-action="demo">${data.orders.length ? "Recriar demonstração" : "Criar demonstração"}</button>
       </div>
     </div>
+
+    <div class="card">
+      <div class="card-head"><h3>Informativos</h3><span class="hint">a cada 30 min</span></div>
+      <div class="card-body">
+        <p class="muted" style="margin:0 0 12px;font-size:13px">Avisos da comunidade publicados no repositório <span class="mono">anotaaqui/informativos</span> entram na central de notificações.</p>
+        <button class="btn" data-action="informativos-sync">Verificar agora</button>
+      </div>
+    </div>
   </div>`;
+}
+
+/* ── agente ─────────────────────────────────────────────────────────────── */
+
+const AGENT_QUICK = {
+  messages: ["O que precisa de resposta agora?", "Resuma as conversas de hoje", "Quem está esperando há mais tempo?"],
+  kitchen: ["O que está atrasado na cozinha?", "Quais pedidos estão prontos?", "Como está a fila de produção?"],
+  transactions: ["Quais pagamentos estão pendentes?", "Resumo do faturamento de hoje", "Quais pedidos estão a receber?"],
+  status: ["Como está o turno agora?", "O que exige atenção?", "Resumo do dia em 3 linhas"],
+  settings: ["O que posso configurar aqui?", "Como ligo o Mercado Pago?"],
+};
+
+function agentLoadLog() {
+  try {
+    const raw = localStorage.getItem("anota.agent.log");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => item && item.role && item.text).slice(-40)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function agentSaveLog() {
+  try {
+    localStorage.setItem("anota.agent.log", JSON.stringify(state.agentLog.slice(-40)));
+  } catch {
+    /* sem storage, mantém só em memória */
+  }
+}
+
+function agentStatusLabel() {
+  const info = state.agentInfo;
+  if (!info) return "conectando…";
+  if (info.modo === "deepseek") return `DeepSeek · ${info.modelo || "deepseek-chat"}`;
+  if (info.modo === "opencode") {
+    const uso = info.uso || {};
+    const partes = [];
+    if (uso.prompts != null) partes.push(`${uso.prompts} msg hoje`);
+    if (uso.limite_esgotado) partes.push(`grátis esgotado${uso.renova_em ? ` · volta ${uso.renova_em}` : ""}`);
+    return `OpenCode grátis${partes.length ? ` · ${partes.join(" · ")}` : ""}`;
+  }
+  return "sem IA disponível";
+}
+
+function agentRender() {
+  const dock = $("#agent-dock");
+  if (!dock) return;
+  document.body.classList.toggle("agent-open", state.agentOpen);
+
+  const list = $("#agent-messages");
+  if (list) {
+    const bubbles = state.agentLog.map((item) => `
+      <div class="agent-msg ${item.role === "user" ? "user" : "assistant"}">
+        <div class="agent-bubble">${esc(item.text)}</div>
+        ${item.tools && item.tools.length ? `<div class="agent-tools">${item.tools.map((tool) => `<span>${esc(tool)}</span>`).join("")}</div>` : ""}
+      </div>`).join("");
+    list.innerHTML = (bubbles || `<div class="agent-empty">
+        <strong>Pergunte à vontade.</strong>
+        <span>Eu vejo pedidos, cozinha, mensagens, cardápio e pagamentos. Não envio WhatsApp, não cobro e não confirmo pagamento.</span>
+      </div>`) + (state.agentBusy ? `<div class="agent-msg assistant"><div class="agent-bubble typing"><i></i><i></i><i></i></div></div>` : "");
+    list.scrollTop = list.scrollHeight;
+  }
+
+  const quick = $("#agent-quick");
+  if (quick) {
+    const prompts = AGENT_QUICK[state.view] || AGENT_QUICK.status;
+    quick.innerHTML = prompts
+      .map((text) => `<button class="chip" data-action="agent-prompt" data-prompt="${esc(text)}">${esc(text)}</button>`)
+      .join("");
+  }
+
+  const status = $("#agent-status");
+  if (status) status.textContent = agentStatusLabel();
+
+  const setup = $("#agent-setup");
+  if (setup) setup.hidden = Boolean(state.agentInfo && state.agentInfo.disponivel);
+}
+
+async function agentStatus() {
+  try {
+    const response = await fetch("/api/agent/status", { cache: "no-store" });
+    const info = await response.json();
+    if (info && info.ok !== false) state.agentInfo = info;
+  } catch {
+    /* mantém o último estado conhecido */
+  }
+  agentRender();
+}
+
+async function agentAsk(text) {
+  const pergunta = String(text || "").trim();
+  if (!pergunta || state.agentBusy) return;
+  state.agentLog.push({ role: "user", text: pergunta });
+  agentSaveLog();
+  state.agentBusy = true;
+  agentRender();
+
+  const historico = state.agentLog.slice(-12).map((item) => ({
+    role: item.role === "assistant" ? "assistant" : "user",
+    content: item.text,
+  }));
+
+  try {
+    const resposta = await api("/api/agent/chat", {
+      messages: historico,
+      context: { view: state.view, selected: state.selected || "" },
+    });
+    if (resposta.ok) {
+      state.agentLog.push({
+        role: "assistant",
+        text: resposta.texto,
+        tools: resposta.ferramentas || [],
+      });
+      if ((resposta.ferramentas || []).length) load();
+    } else {
+      state.agentLog.push({
+        role: "assistant",
+        text: resposta.dica || resposta.erro || "Não consegui responder agora.",
+      });
+      if (resposta.configurar) {
+        state.agentInfo = { ...(state.agentInfo || {}), disponivel: false };
+      }
+    }
+  } catch (error) {
+    state.agentLog.push({ role: "assistant", text: error.message || "Falha ao falar com o agente." });
+  }
+
+  state.agentBusy = false;
+  agentSaveLog();
+  agentRender();
+  agentStatus();
+}
+
+function agentToggle(open) {
+  state.agentOpen = typeof open === "boolean" ? open : !state.agentOpen;
+  agentRender();
+}
+
+function agentInit() {
+  state.agentLog = agentLoadLog();
+  state.agentOpen = window.matchMedia("(min-width: 1180px)").matches;
+  agentRender();
+  agentStatus();
+
+  const form = $("#agent-form");
+  if (form) {
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const input = $("#agent-input");
+      const text = input ? input.value : "";
+      if (input) {
+        input.value = "";
+        input.style.height = "";
+      }
+      agentAsk(text);
+    });
+  }
+
+  const input = $("#agent-input");
+  if (input) {
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        $("#agent-form")?.requestSubmit();
+      }
+    });
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = `${Math.min(120, input.scrollHeight)}px`;
+    });
+  }
+
+  const backdrop = $("#agent-backdrop");
+  if (backdrop) backdrop.addEventListener("click", () => agentToggle(false));
 }
 
 /* ── drawer ─────────────────────────────────────────────────────────────── */
@@ -3240,7 +3495,7 @@ function renderNotifications() {
           <span class="notif-body">${esc(item.body)}</span>
           <time>${relative(item.created_at)}</time>
         </span>
-        ${item.kind === "mp_pix" ? `<span class="notif-go" aria-hidden="true">${icon("arrow", 14)}</span>` : ""}
+        ${item.kind === "mp_pix" || (item.payload && item.payload.kind === "informativo") ? `<span class="notif-go" aria-hidden="true">${icon("arrow", 14)}</span>` : ""}
       </button>
       <button class="notif-del" data-action="notif-delete" data-id="${esc(item.id)}" aria-label="Remover notificação" title="Remover">${icon("close", 13)}</button>
     </div>`).join("");
@@ -3509,6 +3764,54 @@ document.addEventListener("click", async (event) => {
       state.msgTab = target.dataset.tab;
       render();
       break;
+
+    case "tx-tab":
+      state.txTab = target.dataset.tab || "orders";
+      render();
+      break;
+
+    case "agent-focus":
+      agentToggle(true);
+      setTimeout(() => $("#agent-input")?.focus(), 60);
+      break;
+
+    case "agent-toggle":
+      agentToggle();
+      break;
+
+    case "agent-clear":
+      state.agentLog = [];
+      agentSaveLog();
+      agentRender();
+      break;
+
+    case "agent-prompt":
+      agentAsk(target.dataset.prompt || "");
+      break;
+
+    case "agent-setup":
+      state.settingsTab = "service";
+      location.hash = "#/settings";
+      setTimeout(() => document.getElementById("ai")?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+      break;
+
+    case "informativos-sync": {
+      try {
+        const resultado = await api("/api/informativos/sync", {});
+        if (resultado.ok) {
+          toast(
+            resultado.novos ? `${resultado.novos} informativo(s) novo(s)` : "Nenhum informativo novo",
+            "ok",
+          );
+          await loadNotifications();
+        } else {
+          toast(resultado.erro || "Não foi possível verificar agora", "bad");
+        }
+      } catch (error) {
+        toast(error.message || "Falha ao verificar informativos", "bad");
+      }
+      break;
+    }
 
     case "wa-mode":
       state.msgMode = target.dataset.mode === "outbox" ? "outbox" : "inbox";
@@ -4383,6 +4686,9 @@ document.addEventListener("click", async (event) => {
       } else if (item.kind === "mp_pix") {
         if (!state.mpData) await loadMp(state.mpDays);
         openPixModal(item);
+      } else if (item.payload && item.payload.kind === "informativo" && item.payload.url) {
+        window.open(item.payload.url, "_blank", "noopener");
+        toast(item.title, "ok");
       } else {
         toast(`${item.title} · ${item.body}`, "ok");
       }
@@ -4574,6 +4880,7 @@ document.addEventListener("input", (event) => {
 window.addEventListener("hashchange", () => {
   state.view = viewFromHash();
   render();
+  agentRender();
 });
 
 setInterval(() => {
@@ -4634,6 +4941,7 @@ document.documentElement.dataset.theme = (() => {
   if (THEMES.some((theme) => theme.id === stored)) return stored;
   return stored === "light" ? "papel" : "grafite";
 })();
+agentInit();
 load(true).then(() => loadNotifications());
 setInterval(() => {
   if (DEMO_MODE) return;

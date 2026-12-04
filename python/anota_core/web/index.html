@@ -10,7 +10,7 @@
 </head>
 <body>
   <aside class="sidebar">
-    <a class="brand" href="#/overview" aria-label="anota.aqui">
+    <a class="brand" href="#/messages" aria-label="anota.aqui">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
         <rect width="32" height="32" rx="9" fill="var(--text)"/>
         <rect x="8" y="9" width="13" height="2" rx="1" fill="var(--bg)"/>
@@ -27,22 +27,11 @@
     <nav class="nav" aria-label="Principal">
       <div class="nav-group">
         <span class="nav-label">Operação</span>
-        <a href="#/overview" data-nav="overview">Visão geral</a>
-        <a href="#/orders" data-nav="orders">Pedidos <span class="nav-count" id="nav-orders"></span></a>
-        <a href="#/kitchen" data-nav="kitchen">Cozinha <span class="nav-count" id="nav-kitchen"></span></a>
-      </div>
-      <div class="nav-group">
-        <span class="nav-label">Atendimento</span>
         <a href="#/messages" data-nav="messages">Mensagens <span class="nav-count" id="nav-messages"></span></a>
-      </div>
-      <div class="nav-group">
-        <span class="nav-label">Gestão</span>
-        <a href="#/map" data-nav="map">Mapas</a>
-        <a href="#/indicators" data-nav="indicators">Indicadores</a>
-        <a href="#/menu" data-nav="menu">Cardápio</a>
-        <a href="#/payments" data-nav="payments">Pagamentos</a>
-        <a href="#/mp" data-nav="mp" id="nav-mp">Mercado Pago</a>
-        <a href="#/settings" data-nav="settings">Ajustes</a>
+        <a href="#/kitchen" data-nav="kitchen">Cozinha <span class="nav-count" id="nav-kitchen"></span></a>
+        <a href="#/transactions" data-nav="transactions">Transações <span class="nav-count" id="nav-transactions"></span></a>
+        <a href="#/status" data-nav="status">Status</a>
+        <a href="#/settings" data-nav="settings">Configurações</a>
       </div>
     </nav>
 
@@ -71,7 +60,10 @@
         <button class="icon-btn" data-action="appearance" aria-label="Aparência" title="Aparência">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 7a5 5 0 0 1-7 7 5 5 0 0 1-7-7l7-7Z"/><path d="M5 12h14" opacity=".55"/></svg>
         </button>
-        <button class="btn" data-action="demo" id="demo-btn">Demonstração</button>
+        <button class="btn agent-top" data-action="agent-focus">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/></svg>
+          Agente
+        </button>
       </div>
     </header>
 
@@ -81,6 +73,43 @@
       </div>
     </div>
   </main>
+
+  <aside class="agent-dock" id="agent-dock" aria-label="Agente do anota.aqui">
+    <header class="agent-head">
+      <div class="agent-brand">
+        <span class="agent-orb" aria-hidden="true"></span>
+        <div>
+          <strong>Agente</strong>
+          <span id="agent-status">conectando…</span>
+        </div>
+      </div>
+      <div class="agent-head-actions">
+        <button class="icon-btn" data-action="agent-clear" aria-label="Limpar conversa" title="Limpar conversa">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>
+        </button>
+        <button class="icon-btn agent-close" data-action="agent-toggle" aria-label="Fechar agente">×</button>
+      </div>
+    </header>
+    <div class="agent-quick" id="agent-quick"></div>
+    <div class="agent-messages" id="agent-messages" aria-live="polite"></div>
+    <div class="agent-setup" id="agent-setup" hidden>
+      <strong>Falta ligar a IA.</strong>
+      <span>Configure a chave do DeepSeek em Configurações → Atendimento.</span>
+      <button class="btn sm primary" data-action="agent-setup">Configurar agora</button>
+    </div>
+    <form class="agent-form" id="agent-form">
+      <textarea id="agent-input" rows="1" placeholder="Fale com o agente…" autocomplete="off"></textarea>
+      <button class="btn primary agent-send" type="submit" id="agent-send" aria-label="Enviar mensagem">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 16-2-6-8-2Z"/></svg>
+      </button>
+    </form>
+    <div class="agent-foot">Vê pedidos, cozinha, mensagens e cardápio. Envio e dinheiro continuam com você.</div>
+  </aside>
+
+  <div class="agent-backdrop" id="agent-backdrop" hidden></div>
+  <button class="agent-fab" id="agent-fab" data-action="agent-toggle" aria-label="Abrir agente">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/></svg>
+  </button>
 
   <div class="drawer-overlay" id="drawer-overlay" hidden></div>
   <aside class="drawer" id="drawer" hidden aria-label="Detalhe do pedido"></aside>
