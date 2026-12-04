@@ -257,7 +257,7 @@ Pergunta sugerida:
 > pico), o anota.aqui pode enviar à base oficial: o cardápio (na primeira vez e
 > quando mudar), o número de pedidos, o prato, a quantidade e o horário.
 > **Não** enviamos nome, telefone, endereço, conversa, valor pago nem chave.
-> Você autoriza? Dá para revogar depois em Configurações.
+> Você autoriza? Dá para revogar depois pedindo ao agente que instalou.
 
 Registre a resposta no console local (ele já está aberto no passo 4):
 
@@ -274,6 +274,9 @@ Invoke-RestMethod -Method Post `
   -ContentType 'application/json' `
   -Body '{"consentimento":false,"origem":"agente-instalacao"}'
 ```
+
+Para revogar depois, repita a chamada com `consentimento: false`; o envio para
+no próximo ciclo.
 
 Se autorizado, confira o primeiro envio (o console também envia sozinho a cada
 30 minutos):
