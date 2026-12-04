@@ -3,6 +3,9 @@
 Site institucional estático do anota.aqui, publicado no GitHub Pages.
 
 - `index.html` — página principal
+- `instalar.html` — guia de instalação (pré-lançamento, janeiro)
+- `INSTALL_AGENT.md` — roteiro que o OpenCode segue
+- `CONTRIBUTING.md` — como propor threads, dados e agentes
 - `licenca.html` — licença MIT
 - `privacidade.html` — política de privacidade (LGPD)
 - `assets/site.css` — sistema visual completo
@@ -18,3 +21,7 @@ Sem build, sem dependências. Abra `index.html` ou publique a pasta como está.
 URL publicada: https://anotaaqui.github.io/
 Landing page: https://github.com/anotaaqui/anotaaqui.github.io
 Aplicação: https://github.com/anotaaqui/anota.aqui
+
+> **Pré-lançamento:** o repositório de código e o executável público serão
+> publicados em janeiro. A landing e o roteiro já estão prontos; o instalador
+> não é distribuído por aqui.

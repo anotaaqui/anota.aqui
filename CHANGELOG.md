@@ -5,6 +5,19 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+### Adicionado
+- Landing de pré-lançamento focada em 3 passos: instalar o OpenCode, seguir o roteiro com o agente e ativar o DeepSeek pré-pago (US$ 2/US$ 5); aviso de lançamento em janeiro para o repositório e o executável.
+- `site/instalar.html`: guia público com OpenCode, roteiro, QR do WhatsApp, DeepSeek, testes e solução de problemas.
+- `site/INSTALL_AGENT.md`: roteiro que o OpenCode local segue; gate de janeiro, verificação de SHA256, instalação silenciosa, QR e testes; sem envio automático no WhatsApp.
+- Seções públicas de colaboração e base de dados: threads de agentes, acesso à base para quem contribui, retrato de 04/12/2026 (199.707 CNPJs ativos, 9.396 correspondências aprovadas, 77.931 perfis, 220.169 comentários, 46.058 posts, 2.830 restaurantes, 27 UFs, 462 cidades).
+- `community/AGENTES.md`, `community/DADOS.md`, `community/THREADS.md`, `AGENTS.md` e templates de issue (thread, acesso à base, lista de espera, problema/ideia).
+- `NOTAS.md` interno: modo heurístico sem LLM como feature futura e reaproveitamento da skill de WhatsApp do “retrato CNPJ”.
+
+### Alterado
+- Landing: topo substituído pelos passos de instalação; navbar com Instalar/Colaborar/Dados; CTA e FAQ com lançamento em janeiro; rodapé com comunidade e roteiro.
+- `README.md` e `docs/install.md`: pré-lançamento privado; repositório e executável público em janeiro; link do guia/roteiro; SHA256 atual do build `0.2.0-dev.71`.
+- `docs/repository.md`: visibilidade privada até janeiro, comunidade pública e fluxo de aprovação.
+
 ## [0.2.0-dev.71] - 2026-11-26
 
 ### Adicionado

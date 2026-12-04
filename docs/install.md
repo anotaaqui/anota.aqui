@@ -2,14 +2,27 @@
 
 Instalador único para Windows que monta e valida o pipeline inteiro.
 
-## Instalador empacotado (release)
+## Pré-lançamento (janeiro)
 
-Para uma máquina de restaurante, use o setup por usuário (não exige admin nem Python):
+O instalador por usuário (sem admin nem Python) do build `v0.2.0-dev.71` está
+pronto, mas **o repositório de código e o executável público serão publicados em
+janeiro**. O binário de pré-lançamento é privado e não deve ser redistribuído.
 
-- Release privado: `v0.2.0-dev.71`
 - Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe` (58,75 MB)
-- SHA256: `fce152d8d9afe9031f2c97f97282ed121cc9498dcb6d3140f0d806b64a53cc87`
-- Hashes: `SHA256SUMS.txt` no mesmo release
+- SHA256: `899eca61a1d2d317f38632b561fa7e2a4462f75a5ffeaaeb6b4019be82052c27`
+- Hashes: `SHA256SUMS.txt` no mesmo release privado
+
+## Instalação guiada pelo OpenCode
+
+O caminho público (a partir de janeiro) é a landing:
+
+- Guia: https://anotaaqui.github.io/instalar.html
+- Roteiro do agente: https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md
+- Lista de espera: https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml
+
+O agente instala o OpenCode, segue o roteiro, confere o SHA256, instala o
+anota.aqui e conduz o QR do WhatsApp e o teste. Antes de janeiro, o roteiro para
+no gate de lançamento.
 
 ```powershell
 Get-FileHash .\anota-aqui-setup-0.2.0-dev.71.exe -Algorithm SHA256

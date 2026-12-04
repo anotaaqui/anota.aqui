@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Instalar o anota.aqui — pré-lançamento (janeiro)</title>
+  <meta name="description" content="Guia de instalação do anota.aqui com OpenCode no Windows. Pré-lançamento: repositório e executável serão publicados em janeiro. Instale o OpenCode, siga o roteiro e prepare o DeepSeek.">
+  <meta name="theme-color" content="#f7f3ea">
+  <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+  <a class="skip" href="#conteudo">Ir para o conteúdo</a>
+
+  <header class="site-header" id="topo">
+    <div class="wrap header-inner">
+      <a class="brand" href="./" aria-label="anota.aqui, página inicial">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#16140f"/>
+          <rect x="8" y="9" width="13" height="2" rx="1" fill="#f7f3ea"/>
+          <rect x="8" y="14.5" width="9" height="2" rx="1" fill="#f7f3ea" opacity="0.72"/>
+          <rect x="8" y="20" width="6" height="2" rx="1" fill="#f7f3ea" opacity="0.42"/>
+          <circle cx="22.5" cy="21.5" r="2.6" fill="#c4442a"/>
+        </svg>
+        <span class="wordmark">anota<span class="dot">.</span>aqui</span>
+      </a>
+      <nav class="nav" aria-label="Navegação">
+        <a href="index.html#produto">Produto</a>
+        <a href="index.html#colaborar">Colaborar</a>
+        <a href="index.html#dados">Dados</a>
+        <a href="index.html#perguntas">Perguntas</a>
+      </nav>
+      <span class="soon-pill">Lançamento em janeiro</span>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="install-hero guide-hero">
+      <div class="wrap guide-wrap">
+        <p class="eyebrow">Pré-lançamento · Windows · janeiro</p>
+        <h1 class="display">Instalar o<br><em>anota.aqui</em>.</h1>
+        <p class="hero-lead">
+          O repositório e o executável serão publicados em janeiro.
+          Até lá, instale o OpenCode e deixe o roteiro preparar o terreno.
+          O roteiro abaixo é o mesmo que o seu agente vai seguir.
+        </p>
+        <p class="launch-line">
+          <span class="launch-dot" aria-hidden="true"></span>
+          Lançamento em janeiro · repositório e executável públicos
+        </p>
+        <div class="install-actions">
+          <a class="btn btn-accent" href="#passo-1">Começar pelo OpenCode</a>
+          <a class="btn btn-ghost" href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/INSTALL_AGENT.md">Ler o roteiro do agente</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap guide-wrap">
+        <article class="guide-step" id="passo-1">
+          <span class="guide-num">1</span>
+          <div>
+            <h2>Instale o OpenCode</h2>
+            <p>No Windows, abra o PowerShell e rode o comando. O OpenCode já vem
+              com um <strong>limite diário de IA gratuita</strong> — suficiente
+              para instalar e testar a aplicação.</p>
+            <code class="cmd">winget install Anomaly.OpenCode</code>
+            <p class="guide-small">Se o winget pedir confirmação, aceite. Depois
+              abra o OpenCode pelo menu Iniciar ou pelo terminal:
+              <code>opencode</code>.</p>
+            <a class="text-link" href="https://opencode.ai/docs/" target="_blank" rel="noopener">Documentação do OpenCode →</a>
+          </div>
+        </article>
+
+        <article class="guide-step" id="passo-2">
+          <span class="guide-num">2</span>
+          <div>
+            <h2>Peça a instalação</h2>
+            <p>Abra o OpenCode e cole a instrução abaixo. Ele lê o roteiro
+              público, confere o ambiente, instala o anota.aqui quando o
+              executável abrir em janeiro e conduz o teste com você.</p>
+            <div class="prompt-box">
+              <code id="prompt">Siga o roteiro de instalação em https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md</code>
+              <button class="copy-btn" type="button" data-copy="#prompt">Copiar</button>
+            </div>
+            <p class="guide-small">O roteiro é seguro: não envia mensagens no
+              WhatsApp, não imprime chaves e não publica dados. Ele pede a sua
+              confirmação para o QR e para a chave do DeepSeek.</p>
+            <a class="text-link" href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/INSTALL_AGENT.md">Abrir o roteiro completo →</a>
+          </div>
+        </article>
+
+        <article class="guide-step" id="passo-3">
+          <span class="guide-num">3</span>
+          <div>
+            <h2>Ative o DeepSeek</h2>
+            <p>Para o dia a dia do atendimento assistido, compre <strong>US$ 2
+              ou US$ 5</strong> de crédito pré-pago na DeepSeek e crie uma API
+              key. O OpenCode configura o modelo e testa a conexão.</p>
+            <a class="btn btn-accent btn-sm" href="https://platform.deepseek.com/top_up" target="_blank" rel="noopener">Comprar crédito DeepSeek</a>
+            <p class="guide-small">No anota.aqui, a chave fica cifrada com DPAPI
+              neste computador e nunca é devolvida pela API. Você cola a chave
+              em <strong>Ajustes → Triagem e respostas com LLM</strong>; o
+              agente preenche modelo e base URL e clica em
+              <strong>Testar conexão</strong>.</p>
+          </div>
+        </article>
+
+        <article class="guide-step" id="whatsapp">
+          <span class="guide-num">4</span>
+          <div>
+            <h2>Conecte o WhatsApp</h2>
+            <p>Na primeira abertura, o anota.aqui abre um
+              <strong>Firefox Developer Edition dedicado</strong> no WhatsApp
+              Web. Escaneie o QR com o celular:</p>
+            <ol class="guide-list">
+              <li>No celular: <strong>WhatsApp → Aparelhos conectados → Conectar um aparelho</strong>.</li>
+              <li>Aponte a câmera para o QR que aparece na janela do Firefox.</li>
+              <li>Abra uma conversa no WhatsApp Web; o console lê a conversa aberta via BiDi (porta 9222, só loopback).</li>
+            </ol>
+            <p class="guide-small">A sessão fica no perfil dedicado. O console
+              prepara a resposta; <strong>o envio é uma escolha sua</strong>.</p>
+          </div>
+        </article>
+
+        <article class="guide-step" id="teste">
+          <span class="guide-num">5</span>
+          <div>
+            <h2>Teste</h2>
+            <p>Com o console aberto em <code>http://127.0.0.1:8790</code>:</p>
+            <ul class="guide-list">
+              <li>Confira o health em <code>/health</code> e abra a tela inicial.</li>
+              <li>Em <strong>Ajustes</strong>, clique em <strong>Criar demonstração</strong> para popular pedidos, cardápio, Pix e mensagens.</li>
+              <li>Percorra um pedido: novo → pagamento → cozinha → entrega; confira o KDS e a fatura.</li>
+              <li>No WhatsApp, abra uma conversa de cliente e veja a leitura e a sugestão de resposta (sem enviar).</li>
+              <li>Teste a conexão do DeepSeek em <strong>Ajustes → Triagem e respostas com LLM</strong>.</li>
+            </ul>
+            <p class="guide-small">Logs: <code>%LOCALAPPDATA%\anota.aqui\logs\console.log</code>
+              e <code>install.log</code>. Para encerrar, use o atalho
+              <strong>Parar anota.aqui</strong>.</p>
+          </div>
+        </article>
+
+        <article class="guide-step" id="problemas">
+          <span class="guide-num">?</span>
+          <div>
+            <h2>Se algo falhar</h2>
+            <ul class="guide-list">
+              <li><strong>winget não encontrado:</strong> atualize o App Installer pela Microsoft Store ou instale o OpenCode pela documentação oficial.</li>
+              <li><strong>PowerShell bloqueia scripts:</strong> rode <code>Set-ExecutionPolicy -Scope Process Bypass</code> na janela atual; não altere a política da máquina.</li>
+              <li><strong>Console não abre:</strong> confira a porta 8790 e o <code>console.err.log</code>.</li>
+              <li><strong>WhatsApp não lê:</strong> confirme o Firefox aberto pelo atalho e a porta 9222 em <code>127.0.0.1</code>. Feche as janelas do Firefox dedicado e abra de novo.</li>
+              <li><strong>Instalador ainda não público:</strong> é o esperado antes de janeiro. Entre na lista de espera.</li>
+            </ul>
+          </div>
+        </article>
+
+        <div class="guide-cta">
+          <div>
+            <h2>Janeiro é o lançamento.</h2>
+            <p>O repositório e o executável serão publicados em janeiro.
+              Enquanto isso, o OpenCode já pode ser instalado e o roteiro já
+              pode ser lido. Entre na lista para ser avisado.</p>
+          </div>
+          <div class="collab-actions">
+            <a class="btn btn-accent" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml" target="_blank" rel="noopener">Entrar na lista</a>
+            <a class="btn btn-ghost" href="index.html#colaborar">Colaborar com um agente</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand" href="index.html" aria-label="anota.aqui, página inicial">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="9" fill="#16140f"/>
+              <rect x="8" y="9" width="13" height="2" rx="1" fill="#f7f3ea"/>
+              <rect x="8" y="14.5" width="9" height="2" rx="1" fill="#f7f3ea" opacity="0.72"/>
+              <rect x="8" y="20" width="6" height="2" rx="1" fill="#f7f3ea" opacity="0.42"/>
+              <circle cx="22.5" cy="21.5" r="2.6" fill="#c4442a"/>
+            </svg>
+            <span class="wordmark">anota<span class="dot">.</span>aqui</span>
+          </a>
+          <p>Console de operação para restaurantes. Pré-lançamento: repositório e executável em janeiro.</p>
+        </div>
+        <div class="footer-col">
+          <h4>Guia</h4>
+          <ul>
+            <li><a href="#passo-1">OpenCode</a></li>
+            <li><a href="#passo-2">Roteiro</a></li>
+            <li><a href="#passo-3">DeepSeek</a></li>
+            <li><a href="#whatsapp">WhatsApp</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Projeto</h4>
+          <ul>
+            <li><a href="index.html#colaborar">Colaborar</a></li>
+            <li><a href="index.html#dados">Base de dados</a></li>
+            <li><a href="licenca.html">Licença MIT</a></li>
+            <li><a href="privacidade.html">Privacidade</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h4>Comunidade</h4>
+          <ul>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/issues" target="_blank" rel="noopener">Propostas</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/discussions" target="_blank" rel="noopener">Conversas</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/INSTALL_AGENT.md">Roteiro do agente</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>© <span id="ano">2026</span> anota.aqui. Código sob licença MIT.</span>
+        <span>Pré-lançamento: repositório e executável em janeiro.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    document.getElementById('ano').textContent = new Date().getFullYear();
+    document.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const alvo = document.querySelector(btn.dataset.copy);
+        const texto = (alvo && alvo.textContent ? alvo.textContent : '').trim();
+        if (!texto) return;
+        try {
+          await navigator.clipboard.writeText(texto);
+        } catch {
+          const area = document.createElement('textarea');
+          area.value = texto;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+        }
+        const antigo = btn.textContent;
+        btn.textContent = 'Copiado';
+        setTimeout(() => { btn.textContent = antigo; }, 1600);
+      });
+    });
+  </script>
+</body>
+</html>

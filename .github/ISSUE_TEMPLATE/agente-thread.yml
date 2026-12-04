@@ -1,0 +1,68 @@
+name: Thread de agente
+description: Proposta pequena, verificável e com escopo claro para o anota.aqui.
+title: "[Thread] "
+labels: ["thread", "aguardando-aprovacao"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por contribuir. Uma thread é uma tarefa pequena e revisável.
+        Não inclua chaves, `.env`, bancos locais ou dados pessoais.
+  - type: input
+    id: objetivo
+    attributes:
+      label: Objetivo
+      description: O que muda para o usuário? Em uma frase.
+      placeholder: "Ex.: deixar o passo do QR do WhatsApp mais claro na landing."
+    validations:
+      required: true
+  - type: textarea
+    id: contexto
+    attributes:
+      label: Contexto
+      description: Onde isso aparece hoje e qual dor resolve?
+      placeholder: "Hoje o usuário não sabe onde escanear o QR..."
+    validations:
+      required: true
+  - type: textarea
+    id: proposta
+    attributes:
+      label: Proposta
+      description: O que você quer fazer, em passos. Se for patch, cole o diff ou link.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área
+      options:
+        - Landing
+        - Instalação
+        - WhatsApp
+        - Dados
+        - Documentação
+        - Outra
+    validations:
+      required: true
+  - type: textarea
+    id: testes
+    attributes:
+      label: Como testar
+      description: Passos objetivos para validar a proposta.
+      placeholder: "Abrir a página em 360px e conferir o botão..."
+    validations:
+      required: true
+  - type: textarea
+    id: riscos
+    attributes:
+      label: Riscos e limites
+      description: O que fica de fora? O que pode dar errado?
+  - type: checkboxes
+    id: confirmacoes
+    attributes:
+      label: Confirmações
+      options:
+        - label: Não incluí segredos, tokens, `.env` ou dados pessoais.
+          required: true
+        - label: Não proponho envio automático de WhatsApp, movimentação de dinheiro ou confirmação de Pix.
+          required: true

@@ -1,5 +1,12 @@
 # Como contribuir
 
+> **Pré-lançamento (janeiro).** O repositório de código e o executável público
+> serão publicados em janeiro. Até lá, este repositório é privado; propostas
+> públicas (threads, dados, agentes) entram pelo repositório da landing:
+> <https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose>.
+> O mantenedor aprova e porta a mudança. Depois de janeiro, PRs de código também
+> são bem-vindos, com os gates abaixo.
+
 ## Escopo
 
 O anota.aqui é um console local de operação para restaurantes: pedidos, cozinha, mensagens assistidas, cardápio, pagamentos e acompanhamento do cliente. O produto roda na ponta; não há nuvem no caminho crítico.

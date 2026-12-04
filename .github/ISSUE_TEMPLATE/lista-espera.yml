@@ -1,0 +1,44 @@
+name: Lista de espera
+description: Quero ser avisado quando o anota.aqui abrir em janeiro.
+title: "[Espera] "
+labels: ["lista-de-espera"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        O repositório e o executável serão publicados em janeiro. Deixe seu
+        contato e o tipo de operação; não inclua dados sensíveis.
+  - type: input
+    id: nome
+    attributes:
+      label: Nome
+      placeholder: "Como podemos te chamar?"
+    validations:
+      required: true
+  - type: input
+    id: cidade
+    attributes:
+      label: Cidade / UF
+      placeholder: "Ex.: Campinas / SP"
+  - type: dropdown
+    id: tipo
+    attributes:
+      label: Tipo de operação
+      options:
+        - Restaurante
+        - Lanchonete / delivery
+        - Padaria / confeitaria
+        - Bar / café
+        - Outro
+  - type: input
+    id: contato
+    attributes:
+      label: Contato (opcional)
+      description: E-mail ou perfil. Fica público nesta issue; use só se quiser.
+  - type: checkboxes
+    id: ciencia
+    attributes:
+      label: Ciência
+      options:
+        - label: Entendo que o lançamento é em janeiro e que esta issue é pública.
+          required: true

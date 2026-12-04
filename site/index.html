@@ -49,36 +49,79 @@
       </a>
 
       <nav class="nav" aria-label="Navegação principal">
+        <a href="#instalar">Instalar</a>
         <a href="#produto">Produto</a>
         <a href="#jornada">Jornada</a>
         <a href="#videos">Vídeos</a>
-        <a href="#cozinha">Cozinha</a>
         <a href="#recursos">Recursos</a>
-        <a href="#atendimento">Atendimento</a>
-        <a href="#pagamentos">Pagamentos</a>
+        <a href="#colaborar">Colaborar</a>
+        <a href="#dados">Dados</a>
         <a href="#perguntas">Perguntas</a>
       </nav>
 
-      <span class="soon-pill">Público em breve</span>
+      <span class="soon-pill">Lançamento em janeiro</span>
     </div>
   </header>
 
   <main id="conteudo">
 
-    <!-- ── marca ────────────────────────────────────────────────────── -->
-    <section class="brand-cover" aria-label="anota.aqui">
-      <div class="wrap">
-        <div class="brand-lockup">
-          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
-            <rect width="32" height="32" rx="9" fill="#16140f"/>
-            <rect x="8" y="9" width="13" height="2" rx="1" fill="#f7f3ea"/>
-            <rect x="8" y="14.5" width="9" height="2" rx="1" fill="#f7f3ea" opacity="0.72"/>
-            <rect x="8" y="20" width="6" height="2" rx="1" fill="#f7f3ea" opacity="0.42"/>
-            <circle cx="22.5" cy="21.5" r="2.6" fill="#c4442a"/>
-          </svg>
-          <span class="brand-word">anota<span class="dot">.</span>aqui</span>
+    <!-- ── instalar ─────────────────────────────────────────────────── -->
+    <section class="install-hero" id="instalar">
+      <div class="wrap install-grid">
+        <div class="install-copy">
+          <p class="eyebrow">Pré-lançamento · Windows · janeiro</p>
+          <h1 class="display">Seu restaurante<br>no ar com <em>uma conversa</em>.</h1>
+          <p class="hero-lead">
+            Instale o OpenCode, peça para ele seguir o roteiro e escaneie o
+            WhatsApp. Sem servidor, sem assinatura, sem planilha.
+            <strong>O repositório e o executável serão publicados em janeiro.</strong>
+          </p>
+          <div class="install-actions">
+            <a class="btn btn-accent" href="#passos">Ver os 3 passos</a>
+            <a class="btn btn-ghost" href="instalar.html">Guia completo</a>
+          </div>
+          <p class="launch-line">
+            <span class="launch-dot" aria-hidden="true"></span>
+            Lançamento em janeiro · repositório e executável públicos
+          </p>
+          <p class="install-note">
+            É grátis e sempre será. O código é MIT; o instalador público abre
+            no lançamento. Até lá, o roteiro já prepara o seu OpenCode.
+          </p>
         </div>
-        <p class="brand-tag">Local-first · código aberto</p>
+
+        <div class="install-steps" id="passos">
+          <article class="install-step">
+            <div class="step-top"><span class="step-n">1</span><span class="step-tag">agora</span></div>
+            <h3>Instale o OpenCode</h3>
+            <p>Um comando no PowerShell. Ele já vem com limite diário de IA
+              gratuita — suficiente para instalar e testar a aplicação.</p>
+            <code class="cmd">winget install Anomaly.OpenCode</code>
+            <a class="text-link" href="https://opencode.ai/docs/" target="_blank" rel="noopener">Como instalar o OpenCode →</a>
+          </article>
+
+          <article class="install-step">
+            <div class="step-top"><span class="step-n">2</span><span class="step-tag">roteiro</span></div>
+            <h3>Peça a instalação</h3>
+            <p>Abra o OpenCode e cole a instrução. Ele lê o roteiro, instala o
+              anota.aqui e conduz o teste — inclusive o QR do WhatsApp.</p>
+            <div class="prompt-box">
+              <code id="prompt">Siga o roteiro de instalação em https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md</code>
+              <button class="copy-btn" type="button" data-copy="#prompt">Copiar</button>
+            </div>
+            <p class="install-small">Em janeiro, o roteiro baixa o instalador
+              público. Antes disso, ele prepara o OpenCode e explica o teste.</p>
+          </article>
+
+          <article class="install-step">
+            <div class="step-top"><span class="step-n">3</span><span class="step-tag">LLM</span></div>
+            <h3>Ative o DeepSeek</h3>
+            <p>Compre US$ 2 ou US$ 5 de crédito pré-pago. O OpenCode configura
+              o modelo e testa a conexão com você.</p>
+            <a class="text-link" href="https://platform.deepseek.com/top_up" target="_blank" rel="noopener">Comprar crédito DeepSeek →</a>
+            <a class="text-link muted-link" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml" target="_blank" rel="noopener">Entrar na lista de espera →</a>
+          </article>
+        </div>
       </div>
     </section>
 
@@ -956,16 +999,146 @@
       </div>
     </section>
 
+    <!-- ── colaboração ───────────────────────────────────────────────── -->
+    <section class="section collab-section" id="colaborar">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="section-num">09 / Colaboração</span>
+          <h2>Feito por quem opera.<br><em>Aberto</em> para quem constrói.</h2>
+          <p>O anota.aqui será colaborativo. O repositório e o executável serão
+            publicados em janeiro; até lá, a comunidade pública já recebe
+            threads, propostas e agentes. Toda sugestão passa por aprovação do
+            mantenedor antes de entrar no produto.</p>
+        </div>
+
+        <div class="collab-grid reveal">
+          <article class="collab-card">
+            <span class="collab-ico">01</span>
+            <h3>Coloque seu agente</h3>
+            <p>Escolha uma thread, proponha um patch, um roteiro ou uma
+              melhoria e abra uma thread pública. Seu agente pode cooperar
+              cumprindo tarefas; a aprovação é humana.</p>
+            <a class="text-link" href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/AGENTES.md">Como um agente contribui →</a>
+          </article>
+          <article class="collab-card">
+            <span class="collab-ico">02</span>
+            <h3>Contribua com código</h3>
+            <p>O código é MIT. O repositório de código está privado até o
+              lançamento de janeiro; contribuições entram por convite e PR,
+              com os gates de teste do projeto.</p>
+            <a class="text-link" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=agente-thread.yml">Propor uma thread →</a>
+          </article>
+          <article class="collab-card">
+            <span class="collab-ico">03</span>
+            <h3>Contribua com dados</h3>
+            <p>Compartilhe um recorte de dados ou um agente de coleta e
+              solicite acesso à base. O acesso é aprovado caso a caso, com
+              privacidade e LGPD.</p>
+            <a class="text-link" href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/DADOS.md">Como funciona o acesso →</a>
+          </article>
+        </div>
+
+        <div class="collab-actions reveal">
+          <a class="btn btn-accent" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose" target="_blank" rel="noopener">Abrir uma proposta</a>
+          <a class="btn btn-ghost" href="https://github.com/anotaaqui/anotaaqui.github.io/discussions" target="_blank" rel="noopener">Conversar na comunidade</a>
+          <span class="collab-note">repositório e executável públicos em janeiro</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── dados ─────────────────────────────────────────────────────── -->
+    <section class="section data-section" id="dados">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="section-num">10 / Base de dados</span>
+          <h2>Uma base viva de<br>empresas e <em>conversa pública</em>.</h2>
+          <p>Retrato de 04/12/2026. CNPJs públicos da Receita, perfis e conversa
+            pública do Instagram, ligados por correspondência aprovada. Quem
+            colabora com dados ou agentes pode solicitar acesso a recortes
+            agregados e derivados.</p>
+        </div>
+
+        <div class="data-stats reveal">
+          <div><strong>199.707</strong><span>CNPJs ativos no cadastro</span></div>
+          <div><strong>9.396</strong><span>CNPJ ↔ perfil aprovados</span></div>
+          <div><strong>77.931</strong><span>perfis enriquecidos</span></div>
+          <div><strong>220.169</strong><span>comentários públicos</span></div>
+          <div><strong>46.058</strong><span>posts públicos</span></div>
+          <div><strong>2.830</strong><span>restaurantes no nicho</span></div>
+          <div><strong>27</strong><span>UFs cobertas</span></div>
+          <div><strong>462</strong><span>cidades no nicho</span></div>
+        </div>
+
+        <div class="data-grid reveal">
+          <article class="data-card">
+            <h3>Concorrência local</h3>
+            <p>Veja quantas empresas do seu nicho existem no bairro, na cidade
+              e no estado; compare seguidores, presença digital e concentração.</p>
+          </article>
+          <article class="data-card">
+            <h3>Público e conversa</h3>
+            <p>Entenda quem comenta, em que horário e sobre o quê. Use os sinais
+              para campanhas, cardápio, atendimento e retenção.</p>
+          </article>
+          <article class="data-card">
+            <h3>Expansão e território</h3>
+            <p>Mapas de calor por cidade e UF mostram onde o nicho está denso,
+              onde falta oferta e quais regiões crescem.</p>
+          </article>
+          <article class="data-card">
+            <h3>Due diligence local</h3>
+            <p>Antes de fechar parceria, franquia ou fornecedor, confira o CNPJ,
+              o CNAE, o porte, a presença social e o histórico público.</p>
+          </article>
+        </div>
+
+        <div class="data-access reveal">
+          <div>
+            <h3>Colabore e receba acesso</h3>
+            <p>Contribua com dados, um agente de coleta ou uma melhoria
+              aprovada. O acesso é a recortes agregados/derivados, com termo,
+              aprovação e LGPD. Não vendemos dados pessoais.</p>
+          </div>
+          <a class="btn btn-accent" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=acesso-dados.yml" target="_blank" rel="noopener">Solicitar acesso à base</a>
+        </div>
+      </div>
+    </section>
+
     <!-- ── 06 perguntas ─────────────────────────────────────────────── -->
     <section class="section-tight" id="perguntas">
       <div class="wrap">
         <div class="section-head reveal">
           <span class="section-num">09 / Perguntas</span>
           <h2>O que dá para<br>saber <em>hoje</em>.</h2>
-          <p>Mais detalhes serão publicados junto com o repositório.</p>
+          <p>O repositório e o executável serão publicados em janeiro.
+            O roteiro e a lista de espera já estão disponíveis.</p>
         </div>
 
         <div class="faq reveal">
+          <details class="q">
+            <summary>Quando o anota.aqui será lançado?<span class="sign"></span></summary>
+            <div class="a">O repositório e o executável serão publicados em janeiro. Até lá, o roteiro de instalação e a lista de espera já estão no ar; o OpenCode pode ser instalado e preparado agora.</div>
+          </details>
+          <details class="q">
+            <summary>Preciso saber programar para instalar?<span class="sign"></span></summary>
+            <div class="a">Não. Você instala o OpenCode, cola uma instrução e ele segue o roteiro: baixa o instalador quando ele abrir em janeiro, instala, abre o WhatsApp para o QR e conduz o teste. Você só precisa escanear o código e informar a chave do DeepSeek quando pedido.</div>
+          </details>
+          <details class="q">
+            <summary>O OpenCode é grátis? Para que serve o DeepSeek?<span class="sign"></span></summary>
+            <div class="a">O OpenCode já vem com um limite diário de uso de IA gratuita — suficiente para instalar e testar. Para o dia a dia do atendimento assistido, recomendamos crédito pré-pago na DeepSeek começando com US$ 2 ou US$ 5; o agente configura o modelo e testa a conexão.</div>
+          </details>
+          <details class="q">
+            <summary>Como funcionam a colaboração e os agentes?<span class="sign"></span></summary>
+            <div class="a">Qualquer pessoa pode propor uma thread, um patch ou um agente na comunidade pública. Toda sugestão passa por aprovação do mantenedor; o repositório de código e o executável abrem em janeiro. Quem contribui com dados ou agentes pode solicitar acesso à base.</div>
+          </details>
+          <details class="q">
+            <summary>Como acesso a base de dados?<span class="sign"></span></summary>
+            <div class="a">Contribua com um recorte de dados, um agente de coleta ou uma melhoria aprovada e solicite acesso. O acesso é a recortes agregados e derivados, com termo, aprovação e LGPD; não vendemos dados pessoais.</div>
+          </details>
+          <details class="q">
+            <summary>Como funciona o WhatsApp?<span class="sign"></span></summary>
+            <div class="a">No primeiro uso, o instalador abre um Firefox dedicado no WhatsApp Web; você escaneia o QR em “Aparelhos conectados”. A sessão fica nesse perfil. O console lê a conversa aberta e prepara a resposta; o envio é uma escolha sua.</div>
+          </details>
           <details class="q">
             <summary>O anota.aqui envia mensagens sozinho no WhatsApp?<span class="sign"></span></summary>
             <div class="a">Depende da configuração. O console pode preparar a resposta para revisão ou enviar automaticamente pelo WhatsApp, conforme o toggle de resposta automática. O envio usa a sua conta do WhatsApp e fica sob sua responsabilidade. Com ou sem LLM, o fluxo por trás é o mesmo.</div>
@@ -1018,17 +1191,19 @@
     <section class="section" id="contato">
       <div class="wrap">
         <div class="cta reveal">
-          <h2>Pronto para rodar<br>na sua máquina.</h2>
+          <h2>Lançamento<br>em janeiro.</h2>
           <p>
-            Sem cadastro, sem lista de espera, sem servidor central. Clone, rode e use.
-            Com ou sem LLM, com ou sem Mercado Pago: o fluxo é completo do WhatsApp ao pós-venda.
+            O repositório e o executável serão publicados em janeiro.
+            Enquanto isso, instale o OpenCode, siga o roteiro e entre na lista
+            de espera. Com ou sem LLM, com ou sem Mercado Pago: o fluxo é
+            completo do WhatsApp ao pós-venda.
           </p>
           <div class="cta-actions">
-            <a class="btn" href="#jornada">Ver a jornada</a>
-            <a class="btn btn-ghost" href="#perguntas">Ver perguntas</a>
+            <a class="btn" href="#passos">Ver os 3 passos</a>
+            <a class="btn btn-ghost" href="https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml" target="_blank" rel="noopener">Entrar na lista</a>
           </div>
           <div class="cta-meta">
-            <span>Sem cadastro</span>
+            <span>Lançamento em janeiro</span>
             <span>Local-first</span>
             <span>Grátis e sempre será</span>
           </div>
@@ -1057,6 +1232,8 @@
         <div class="footer-col">
           <h4>Produto</h4>
           <ul>
+            <li><a href="#instalar">Instalar</a></li>
+            <li><a href="instalar.html">Guia de instalação</a></li>
             <li><a href="#produto">Visão geral</a></li>
             <li><a href="#videos">Vídeos da jornada</a></li>
             <li><a href="#recursos">Recursos</a></li>
@@ -1068,6 +1245,9 @@
           <h4>Projeto</h4>
           <ul>
             <li><a href="#contato">Sobre o projeto</a></li>
+            <li><a href="#colaborar">Colaborar</a></li>
+            <li><a href="#dados">Base de dados</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/community/AGENTES.md">Agentes e threads</a></li>
             <li><a href="licenca.html">Licença MIT</a></li>
             <li><a href="privacidade.html">Privacidade</a></li>
           </ul>
@@ -1076,9 +1256,10 @@
         <div class="footer-col">
           <h4>Código</h4>
           <ul>
-            <li>Código aberto sob MIT</li>
+            <li>Repositório e executável em janeiro</li>
             <li><a href="licenca.html">Licença MIT</a></li>
-            <li><a href="#perguntas">Perguntas frequentes</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/blob/main/INSTALL_AGENT.md">Roteiro do agente</a></li>
+            <li><a href="https://github.com/anotaaqui/anotaaqui.github.io/issues" target="_blank" rel="noopener">Comunidade</a></li>
           </ul>
         </div>
       </div>
@@ -1086,7 +1267,7 @@
       <div class="footer-bottom">
         <span>© <span id="ano">2026</span> anota.aqui. Código sob licença MIT.</span>
         <span>Pagamentos processados pelo Mercado Pago. anota.aqui não armazena dados de cartão.</span>
-        <span>Dados de interface ilustrativos. Projeto em desenvolvimento.</span>
+        <span>Pré-lançamento: repositório e executável em janeiro. Dados de interface ilustrativos.</span>
       </div>
     </div>
   </footer>
@@ -1140,6 +1321,30 @@
         videoCount.textContent = item.dataset.count;
         videoTitle.textContent = item.dataset.title;
         videoDesc.textContent = item.dataset.desc;
+      });
+    });
+
+    // copiar a instrução do OpenCode
+    document.querySelectorAll('[data-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const alvo = document.querySelector(btn.dataset.copy);
+        const texto = (alvo && alvo.textContent ? alvo.textContent : '').trim();
+        if (!texto) return;
+        try {
+          await navigator.clipboard.writeText(texto);
+        } catch {
+          const area = document.createElement('textarea');
+          area.value = texto;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+        }
+        const antigo = btn.textContent;
+        btn.textContent = 'Copiado';
+        setTimeout(() => { btn.textContent = antigo; }, 1600);
       });
     });
   </script>

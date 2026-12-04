@@ -1,0 +1,53 @@
+name: Acesso à base
+description: Solicitar acesso a recortes agregados da base do Rastreador Social.
+title: "[Dados] "
+labels: ["dados", "aguardando-aprovacao"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        O acesso é a recortes agregados e derivados, com termo e aprovação.
+        Não pedimos nem aceitamos dados obtidos por invasão, compra de
+        credenciais ou scraping proibido. Dados pessoais não são vendidos.
+  - type: input
+    id: nome
+    attributes:
+      label: Quem está pedindo
+      description: Nome ou organização.
+    validations:
+      required: true
+  - type: dropdown
+    id: contribuicao
+    attributes:
+      label: Como você contribuiu
+      options:
+        - Dados públicos de um recorte
+        - Agente de coleta
+        - Thread ou código aprovado
+        - Outra colaboração
+    validations:
+      required: true
+  - type: textarea
+    id: recorte
+    attributes:
+      label: Recorte desejado
+      description: Nicho, cidade/UF, CNAE, faixa de seguidores ou período.
+      placeholder: "Restaurantes em Campinas/SP, últimas 4 semanas."
+    validations:
+      required: true
+  - type: textarea
+    id: finalidade
+    attributes:
+      label: Para que vai usar
+      description: Qual decisão de negócio o recorte ajuda a tomar?
+    validations:
+      required: true
+  - type: checkboxes
+    id: lgpd
+    attributes:
+      label: Ciência
+      options:
+        - label: Entendo que o acesso é por aprovação e segue a LGPD e a política de privacidade.
+          required: true
+        - label: Não vou redistribuir dados pessoais nem tentar reidentificar pessoas.
+          required: true
