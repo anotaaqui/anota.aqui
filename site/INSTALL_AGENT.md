@@ -254,8 +254,9 @@ explique o que vai e o que não vai, e registre a resposta. **Nunca envie sem um
 Pergunta sugerida:
 
 > Para ajudar a identificar gargalos (pratos que travam a cozinha, horários de
-> pico), o anota.aqui pode enviar à base oficial: o cardápio (na primeira vez e
-> quando mudar), o número de pedidos, o prato, a quantidade e o horário.
+> pico), o anota.aqui pode enviar à base oficial: o cardápio (nome, categoria e
+> preço dos itens, na primeira vez e quando mudar), o número de pedidos, o
+> prato, a quantidade e o horário.
 > **Não** enviamos nome, telefone, endereço, conversa, valor pago nem chave.
 > Você autoriza? Dá para revogar depois pedindo ao agente que instalou.
 
