@@ -2767,7 +2767,12 @@ function agentRender() {
   if (status) status.textContent = agentStatusLabel();
 
   const setup = $("#agent-setup");
-  if (setup) setup.hidden = Boolean(state.agentInfo && state.agentInfo.disponivel);
+  if (setup) {
+    const uso = state.agentInfo && state.agentInfo.uso;
+    const semIa = state.agentInfo && !state.agentInfo.disponivel;
+    const semLimite = uso && uso.limite_esgotado;
+    setup.hidden = !(semIa || semLimite);
+  }
 }
 
 async function agentStatus() {
