@@ -38,6 +38,9 @@ INTERVALO = 30 * 60
 MAX_NOVOS = 20
 TIMEOUT = 15
 PREFIXO = "informativo:"
+ANUNCIO_CONFIG = os.environ.get(
+    "ANOTA_ANUNCIO_CONFIG", "anuncio/telemetria.json"
+)
 
 
 def _api() -> str:
@@ -69,6 +72,16 @@ def _salvar_estado(estado: dict[str, Any]) -> None:
         caminho.write_text(json.dumps(estado, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
+
+
+def anuncios() -> dict[str, Any]:
+    """Configuração publicada na pasta ``anuncio`` do repositório oficial.
+
+    ``anuncio/telemetria.json`` traz ``url_para_telemetria``, que pode mudar
+    sem nova versão do console.
+    """
+    dados = _ler_estado().get("anuncios")
+    return dados if isinstance(dados, dict) else {}
 
 
 def _get(url: str) -> tuple[int, bytes]:
@@ -174,6 +187,19 @@ def sync(conn, *, force: bool = False) -> dict[str, Any]:
     if not isinstance(arquivos, list):
         return {"ok": False, "novos": 0, "erro": "resposta inesperada do GitHub"}
 
+    anuncios = estado.get("anuncios")
+    try:
+        status_config, corpo_config = _get(_raw(ANUNCIO_CONFIG))
+    except Exception:  # noqa: BLE001
+        status_config, corpo_config = 0, b""
+    if status_config == 200:
+        try:
+            lido = json.loads(corpo_config.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            lido = None
+        if isinstance(lido, dict):
+            anuncios = lido
+
     vistos = {
         linha["ref"]
         for linha in conn.execute(
@@ -227,6 +253,7 @@ def sync(conn, *, force: bool = False) -> dict[str, Any]:
             "ultima_verificacao": agora,
             "erro": None,
             "ignorados": list(ignorados),
+            "anuncios": anuncios if isinstance(anuncios, dict) else {},
             "ultimo_resultado": {"novos": novos, "arquivos": len(arquivos)},
         }
     )

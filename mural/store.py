@@ -55,6 +55,38 @@ COLUNAS = [
 
 JSONB = {"cabecalhos", "metadados"}
 
+COLUNAS_TELEMETRIA = [
+    "id",
+    "instalacao_id",
+    "versao_anota",
+    "tipo",
+    "cardapio",
+    "pedidos",
+    "resumo",
+    "ip",
+    "ip_hash",
+    "pais",
+    "cidade",
+    "regiao",
+    "continente",
+    "timezone",
+    "latitude",
+    "longitude",
+    "asn",
+    "organizacao",
+    "user_agent",
+    "accept_language",
+    "referer",
+    "host",
+    "cf_ray",
+    "metodo",
+    "caminho",
+    "cabecalhos",
+    "metadados",
+]
+
+JSONB_TELEMETRIA = {"cardapio", "pedidos", "resumo", "cabecalhos", "metadados"}
+
 
 def _env_files() -> list[Path]:
     arquivos: list[Path] = []
@@ -118,28 +150,49 @@ def status() -> dict[str, Any]:
                 cur.fetchone()
                 cur.execute("SELECT count(*) AS total FROM mural.agradecimentos")
                 total = cur.fetchone()["total"]
-        return {"ok": True, "total": total}
+                try:
+                    cur.execute("SELECT count(*) AS total FROM mural.telemetria")
+                    telemetria = cur.fetchone()["total"]
+                except Exception:  # noqa: BLE001
+                    conn.rollback()
+                    telemetria = 0
+        return {"ok": True, "total": total, "telemetria": telemetria}
     except Exception as erro:  # noqa: BLE001
         return {"ok": False, "erro": f"{type(erro).__name__}: {erro}"[:300]}
 
 
 def insert(dados: dict[str, Any]) -> dict[str, Any]:
+    return _insert("agradecimentos", COLUNAS, JSONB, dados)
+
+
+def insert_telemetria(dados: dict[str, Any]) -> dict[str, Any]:
+    return _insert("telemetria", COLUNAS_TELEMETRIA, JSONB_TELEMETRIA, dados)
+
+
+def _insert(
+    tabela: str,
+    colunas: list[str],
+    jsonb: set[str],
+    dados: dict[str, Any],
+) -> dict[str, Any]:
     registro = dict(dados)
     registro.setdefault("id", str(uuid.uuid4()))
 
     valores: list[Any] = []
     marcadores: list[str] = []
-    for coluna in COLUNAS:
+    for coluna in colunas:
         valor = registro.get(coluna)
-        if coluna in JSONB:
-            valor = json.dumps(valor or {}, ensure_ascii=False, default=str)
+        if coluna in jsonb:
+            valor = json.dumps(
+                valor if valor is not None else {}, ensure_ascii=False, default=str
+            )
             marcadores.append("%s::jsonb")
         else:
             marcadores.append("%s")
         valores.append(valor)
 
     sql = (
-        f"INSERT INTO mural.agradecimentos ({', '.join(COLUNAS)}) "
+        f"INSERT INTO mural.{tabela} ({', '.join(colunas)}) "
         f"VALUES ({', '.join(marcadores)}) RETURNING id, recebido_em"
     )
     with _connect() as conn:

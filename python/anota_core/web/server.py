@@ -54,6 +54,7 @@ from ..maps import geocode as map_geocode
 from ..money import brl_to_cents, cents_to_brl
 from ..notifications import notify_transition, public_base
 from .. import informativos
+from .. import telemetria
 from ..orders import address as order_address
 from ..orders import ai as orders_ai
 from ..orders import correction as order_correction
@@ -1200,7 +1201,7 @@ def _mp_poll_loop() -> None:
 
 
 def _informativos_loop() -> None:
-    """Consulta o repositório público de informativos a cada 30 minutos."""
+    """Informativos e telemetria: consulta o repositório público a cada 30 min."""
     time.sleep(20)
     while True:
         conn = None
@@ -1214,6 +1215,17 @@ def _informativos_loop() -> None:
                 )
             elif resultado.get("erro"):
                 print(f"[informativos] {resultado['erro']}", flush=True)
+            try:
+                tele = telemetria.tick(conn)
+                if tele.get("enviado"):
+                    print(
+                        f"[telemetria] enviada: {tele.get('pedidos', 0)} pedido(s)",
+                        flush=True,
+                    )
+                elif tele.get("erro"):
+                    print(f"[telemetria] {str(tele['erro'])[:120]}", flush=True)
+            except Exception as error:  # noqa: BLE001
+                print(f"[telemetria] {str(error)[:120]}", flush=True)
         except Exception as error:  # noqa: BLE001
             print(f"[informativos] {str(error)[:120]}", flush=True)
         finally:
@@ -1448,6 +1460,15 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
+        if path_only == "/api/telemetry/status":
+            conn = _conn()
+            try:
+                self._json(200, {"ok": True, **telemetria.status(conn)})
+            except Exception as error:  # noqa: BLE001
+                self._json(500, {"ok": False, "erro": f"{type(error).__name__}: {error}"[:400]})
+            finally:
+                conn.close()
+            return
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/notifications":
             params = urllib.parse.parse_qs(parsed.query)
@@ -1587,6 +1608,37 @@ class Handler(BaseHTTPRequestHandler):
             body = self._body()
             path = self.path
 
+            if path == "/api/telemetry/consent":
+                try:
+                    permitido = body.get("consentimento")
+                    if not isinstance(permitido, bool):
+                        self._json(400, {
+                            "ok": False,
+                            "erro": "campo 'consentimento' deve ser true ou false",
+                        })
+                        return
+                    resultado = telemetria.consentir(
+                        conn,
+                        permitido,
+                        origem=str(body.get("origem") or "agente-instalacao"),
+                    )
+                    self._json(200, {"ok": True, **resultado})
+                except Exception as error:  # noqa: BLE001
+                    self._json(500, {
+                        "ok": False,
+                        "erro": f"{type(error).__name__}: {error}"[:400],
+                    })
+                return
+            if path == "/api/telemetry/send":
+                try:
+                    resultado = telemetria.enviar(conn, force=True)
+                    self._json(200 if resultado.get("ok") else 502, resultado)
+                except Exception as error:  # noqa: BLE001
+                    self._json(500, {
+                        "ok": False,
+                        "erro": f"{type(error).__name__}: {error}"[:400],
+                    })
+                return
             if path == "/api/agent/chat":
                 try:
                     resultado = agent_chat.ask(

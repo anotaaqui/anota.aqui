@@ -50,6 +50,26 @@ Nada é enviado a clientes: o aviso aparece só para o operador.
   no próximo ciclo.
 - Verificação manual: **Configurações → Sistema → Informativos → Verificar agora**.
 
+## Telemetria (endereço dinâmico)
+
+A pasta `anuncio` guarda a configuração que os consoles leem no mesmo ciclo:
+
+```json
+{
+  "url_para_telemetria": "https://exemplo.trycloudflare.com/api/telemetry",
+  "ativo": true,
+  "intervalo_segundos": 1800
+}
+```
+
+- `url_para_telemetria` é o endereço que recebe a telemetria **somente** dos
+  consoles em que o operador autorizou o compartilhamento na instalação.
+- Trocar o endereço não exige versão nova do app: basta atualizar
+  `anuncio/telemetria.json` e commitar em `main`.
+- `ativo: false` desliga o envio para todos os consoles.
+- O que vai e o que não vai está em `docs/telemetria.md` no repositório do
+  produto.
+
 ## Publicação
 
 Este conteúdo é a fonte no repositório do produto. O repositório público deve

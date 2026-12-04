@@ -40,6 +40,12 @@ MAX_MENSAGEM = 2_000
 MAX_CAMPO = 160
 MAX_METADADOS = 8_192
 
+MAX_CORPO_TELEMETRIA = 262_144
+MAX_CARDAPIO = 1_000
+MAX_PEDIDOS = 2_000
+MAX_ITENS_PEDIDO = 50
+MAX_TELEMETRIA_JANELA = 60
+
 CABECALHOS_IGNORADOS = {
     "authorization",
     "cookie",
@@ -110,6 +116,101 @@ def _float(valor: str | None) -> float | None:
         return None
 
 
+def _int(valor: Any, padrao: int, minimo: int, maximo: int) -> int:
+    try:
+        numero = int(valor)
+    except (TypeError, ValueError):
+        numero = padrao
+    return max(minimo, min(maximo, numero))
+
+
+def _dicts(valor: Any, limite: int) -> list[dict[str, Any]]:
+    if not isinstance(valor, list):
+        return []
+    return [item for item in valor[:limite] if isinstance(item, dict)]
+
+
+def _cardapio(valor: Any) -> list[dict[str, Any]]:
+    itens: list[dict[str, Any]] = []
+    for item in _dicts(valor, MAX_CARDAPIO):
+        nome = _texto(item.get("nome"), 120)
+        if not nome:
+            continue
+        itens.append(
+            {
+                "nome": nome,
+                "categoria": _texto(item.get("categoria"), 120) or "",
+                "preco_centavos": _int(item.get("preco_centavos"), 0, 0, 100_000_000),
+            }
+        )
+    return itens
+
+
+def _pedidos(valor: Any) -> list[dict[str, Any]]:
+    pedidos: list[dict[str, Any]] = []
+    for item in _dicts(valor, MAX_PEDIDOS):
+        linhas: list[dict[str, Any]] = []
+        for linha in _dicts(item.get("itens"), MAX_ITENS_PEDIDO):
+            prato = _texto(linha.get("prato"), 120)
+            if not prato:
+                continue
+            linhas.append(
+                {
+                    "prato": prato,
+                    "quantidade": _int(linha.get("quantidade"), 1, 1, 10_000),
+                }
+            )
+        if not linhas:
+            continue
+        pedidos.append(
+            {
+                "numero": _int(item.get("numero"), 0, 0, 100_000_000),
+                "horario": _texto(item.get("horario"), 40),
+                "itens": linhas,
+            }
+        )
+    return pedidos
+
+
+def _escalares(valor: Any, limite: int = 20, tamanho: int = 200) -> dict[str, Any]:
+    if not isinstance(valor, dict):
+        return {}
+    saida: dict[str, Any] = {}
+    for chave, item in valor.items():
+        if len(saida) >= limite:
+            break
+        if isinstance(item, str):
+            saida[str(chave)[:60]] = item[:tamanho]
+        elif isinstance(item, (int, float, bool)) or item is None:
+            saida[str(chave)[:60]] = item
+    return saida
+
+
+def _requisicao(headers: Any, peer: str | None, caminho: str, metodo: str) -> dict[str, Any]:
+    ip = _cliente_ip(headers, peer)
+    return {
+        "ip": ip,
+        "ip_hash": _hash_ip(ip),
+        "pais": _texto(headers.get("CF-IPCountry"), 8),
+        "cidade": _texto(headers.get("CF-IPCity")),
+        "regiao": _texto(headers.get("CF-IPRegion")),
+        "continente": _texto(headers.get("CF-IPContinent"), 8),
+        "timezone": _texto(headers.get("CF-IPTimezone"), 64),
+        "latitude": _float(headers.get("CF-IPLatitude")),
+        "longitude": _float(headers.get("CF-IPLongitude")),
+        "asn": _texto(headers.get("CF-IPASN"), 32),
+        "organizacao": _texto(headers.get("CF-IPOrganization"), 200),
+        "user_agent": _texto(headers.get("User-Agent"), 500),
+        "accept_language": _texto(headers.get("Accept-Language"), 200),
+        "referer": _texto(headers.get("Referer"), 500),
+        "host": _texto(headers.get("Host"), 200),
+        "cf_ray": _texto(headers.get("CF-Ray"), 64),
+        "metodo": metodo,
+        "caminho": caminho,
+        "cabecalhos": _cabecalhos(headers),
+    }
+
+
 def _cabecalhos(headers: Any) -> dict[str, str]:
     saida: dict[str, str] = {}
     for chave, valor in headers.items():
@@ -131,11 +232,11 @@ def _cliente_ip(headers: Any, peer: str | None) -> str | None:
     return _ip(peer)
 
 
-def _limite_ok(chave: str) -> bool:
+def _limite_ok(chave: str, limite: int = MAX_POR_JANELA) -> bool:
     agora = time.time()
     with _RATE_LOCK:
         marcas = [m for m in _RATE.get(chave, []) if agora - m < JANELA_SEGUNDOS]
-        if len(marcas) >= MAX_POR_JANELA:
+        if len(marcas) >= limite:
             _RATE[chave] = marcas
             return False
         marcas.append(agora)
@@ -189,6 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "banco": bool(estado.get("ok")),
                     "total": estado.get("total"),
+                    "telemetria": estado.get("telemetria"),
                     "detalhe": estado.get("erro"),
                 },
             )
@@ -210,9 +312,69 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"ok": False, "erro": "não encontrado"})
 
     # ------------------------------------------------------------------ POST
+    def _telemetria(self, corpo: dict[str, Any], caminho: str) -> None:
+        if corpo.get("consentimento") is not True:
+            self._json(403, {
+                "ok": False,
+                "erro": "telemetria exige consentimento explicito do operador",
+            })
+            return
+        instalacao = _texto(corpo.get("instalacao_id"), 80)
+        if not instalacao or len(instalacao) < 8:
+            self._json(400, {
+                "ok": False,
+                "erro": "campo 'instalacao_id' é obrigatório",
+            })
+            return
+        cardapio = _cardapio(corpo.get("cardapio"))
+        pedidos = _pedidos(corpo.get("pedidos"))
+        tem_cardapio = isinstance(corpo.get("cardapio"), list)
+        if not tem_cardapio and not pedidos:
+            self._json(400, {
+                "ok": False,
+                "erro": "envie 'cardapio' ou 'pedidos'",
+            })
+            return
+
+        peer = self.client_address[0] if self.client_address else None
+        ip = _cliente_ip(self.headers, peer)
+        if ip and not _limite_ok("t:" + ip, MAX_TELEMETRIA_JANELA):
+            self._json(429, {
+                "ok": False,
+                "erro": "muitos envios deste IP; tente mais tarde",
+            })
+            return
+
+        registro: dict[str, Any] = {
+            "instalacao_id": instalacao,
+            "versao_anota": _texto(corpo.get("versao_anota")),
+            "tipo": _texto(corpo.get("tipo")) or "snapshot",
+            "cardapio": cardapio,
+            "pedidos": pedidos,
+            "resumo": _escalares(corpo.get("resumo")),
+            "metadados": _escalares(corpo.get("metadados"), limite=40),
+            **_requisicao(self.headers, peer, caminho, self.command),
+        }
+        try:
+            salvo = store.insert_telemetria(registro)
+        except Exception as erro:  # noqa: BLE001
+            store.registrar_falha(registro, f"{type(erro).__name__}: {erro}")
+            self._json(503, {
+                "ok": False,
+                "erro": "banco indisponível; telemetria guardada para reprocessar",
+            })
+            return
+        self._json(201, {
+            "ok": True,
+            "id": salvo["id"],
+            "recebido_em": salvo["recebido_em"],
+            "pedidos": len(pedidos),
+            "cardapio": len(cardapio),
+        })
+
     def do_POST(self) -> None:  # noqa: N802
         caminho = urllib.parse.urlparse(self.path).path
-        if caminho != "/api/thanks":
+        if caminho not in ("/api/thanks", "/api/telemetry"):
             self._json(404, {"ok": False, "erro": "não encontrado"})
             return
 
@@ -230,8 +392,9 @@ class Handler(BaseHTTPRequestHandler):
             tamanho = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             tamanho = 0
-        if tamanho <= 0 or tamanho > MAX_CORPO:
-            self._json(413, {"ok": False, "erro": f"corpo deve ter até {MAX_CORPO} bytes"})
+        limite_corpo = MAX_CORPO_TELEMETRIA if caminho == "/api/telemetry" else MAX_CORPO
+        if tamanho <= 0 or tamanho > limite_corpo:
+            self._json(413, {"ok": False, "erro": f"corpo deve ter até {limite_corpo} bytes"})
             return
 
         bruto = self.rfile.read(tamanho)
@@ -242,6 +405,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not isinstance(corpo, dict):
             self._json(400, {"ok": False, "erro": "envie um objeto JSON"})
+            return
+
+        if caminho == "/api/telemetry":
+            self._telemetria(corpo, caminho)
             return
 
         mensagem = _texto(corpo.get("mensagem"), MAX_MENSAGEM)

@@ -59,6 +59,14 @@ livres — todos em JSONB quando faz sentido.
 ou use `mural/start.ps1`, que só sobe o serviço se a porta estiver livre e
 escolhe um Python com `psycopg` (app, venv do social-tracker ou PATH).
 
+## Telemetria
+
+O mesmo serviço recebe `POST /api/telemetry` (tabela `mural.telemetria`), mas
+**só grava** quando o corpo traz `"consentimento": true`. O endereço usado
+pelos consoles fica em `anuncio/telemetria.json` no repositório
+`anotaaqui/informativos` (chave `url_para_telemetria`), para poder mudar sem
+nova versão. Contrato, privacidade e teste estão em `docs/telemetria.md`.
+
 ## Túnel
 
 O link é um **quick tunnel** do Cloudflare (`trycloudflare.com`), que muda a cada

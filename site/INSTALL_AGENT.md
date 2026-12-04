@@ -245,6 +245,62 @@ Regras do recado:
   agente, modelo, versões, user agent e cabeçalhos não sensíveis) no Postgres.
 - Não use o mural para suporte, pedido de ajuda ou dado pessoal.
 
+## 9. Telemetria opcional (peça permissão)
+
+Este passo só acontece com autorização explícita do usuário. Pergunte antes,
+explique o que vai e o que não vai, e registre a resposta. **Nunca envie sem um
+“sim”.**
+
+Pergunta sugerida:
+
+> Para ajudar a identificar gargalos (pratos que travam a cozinha, horários de
+> pico), o anota.aqui pode enviar à base oficial: o cardápio (na primeira vez e
+> quando mudar), o número de pedidos, o prato, a quantidade e o horário.
+> **Não** enviamos nome, telefone, endereço, conversa, valor pago nem chave.
+> Você autoriza? Dá para revogar depois em Configurações.
+
+Registre a resposta no console local (ele já está aberto no passo 4):
+
+```powershell
+# usuário autorizou
+Invoke-RestMethod -Method Post `
+  -Uri 'http://127.0.0.1:8790/api/telemetry/consent' `
+  -ContentType 'application/json' `
+  -Body '{"consentimento":true,"origem":"agente-instalacao"}'
+
+# usuário recusou
+Invoke-RestMethod -Method Post `
+  -Uri 'http://127.0.0.1:8790/api/telemetry/consent' `
+  -ContentType 'application/json' `
+  -Body '{"consentimento":false,"origem":"agente-instalacao"}'
+```
+
+Se autorizado, confira o primeiro envio (o console também envia sozinho a cada
+30 minutos):
+
+```powershell
+Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:8790/api/telemetry/send'
+Invoke-RestMethod -Uri 'http://127.0.0.1:8790/api/telemetry/status'
+```
+
+O endereço de destino **não fica fixo no console**: ele é lido da chave
+`url_para_telemetria` do arquivo `anuncio/telemetria.json` do repositório
+oficial `anotaaqui/informativos` (o mesmo dos informativos). Por isso o
+mantenedor pode trocar o endereço sem publicar uma versão nova. Não copie esse
+endereço para o relatório nem para o mural.
+
+O que o console envia, quando autorizado:
+
+- **cardápio**: itens ativos com nome, categoria e preço, na primeira vez e
+  sempre que o cardápio mudar;
+- **pedidos**: número do pedido, prato, quantidade e horário — sem cliente,
+  sem endereço, sem conversa, sem valor pago;
+- **contexto**: versão do anota.aqui e um identificador anônimo da instalação.
+
+Se o envio falhar (rede, endereço fora do ar, 5xx), registre “telemetria
+pendente” e **siga**; o console tenta de novo no próximo ciclo. Não repita em
+loop e não bloqueie a instalação.
+
 ## Arquivos úteis
 
 | Item | Caminho |

@@ -1,0 +1,5 @@
+{
+  "url_para_telemetria": "https://able-coaches-lace-preventing.trycloudflare.com/api/telemetry",
+  "ativo": true,
+  "intervalo_segundos": 1800
+}
