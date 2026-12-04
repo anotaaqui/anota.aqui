@@ -10,7 +10,8 @@ Site institucional estático do anota.aqui, publicado no GitHub Pages.
 - `CONTRIBUTING.md` — como propor threads, dados e agentes
 - `licenca.html` — licença MIT
 - `privacidade.html` — política de privacidade (LGPD)
-- `assets/site.css` — sistema visual completo
+- `assets/site.css` — sistema visual base
+- `assets/play.css` — tema colorido da landing (texturas, adesivos e slides)
 - `assets/videos/` — jornada completa e episódios (MP4 1360x768, 60 fps, sem áudio) com pôsteres
 - `robots.txt`, `sitemap.xml`
 

@@ -17,6 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/play.css?v=1">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -32,7 +33,7 @@
   }
   </script>
 </head>
-<body>
+<body class="theme-play">
   <a class="skip" href="#conteudo">Ir para o conteúdo</a>
 
   <header class="site-header" id="topo">
@@ -68,6 +69,11 @@
         <div class="install-copy">
           <p class="eyebrow">Pré-lançamento · Windows · janeiro</p>
           <h1 class="display">Seu restaurante<br>no ar com <em>uma conversa</em>.</h1>
+          <div class="hero-stickers" aria-hidden="true">
+            <span class="sticker s-yellow">novo</span>
+            <span class="sticker s-mint">sem planilha</span>
+            <span class="sticker s-pink">grátis</span>
+          </div>
           <p class="hero-lead">
             Instale o OpenCode, peça para ele seguir o roteiro e escaneie o
             WhatsApp. Sem servidor, sem assinatura, sem planilha.
@@ -122,6 +128,13 @@
       </div>
     </section>
 
+    <div class="play-marquee" aria-hidden="true">
+      <div class="play-marquee-track">
+        <span>WhatsApp assistido ✦ Pedidos ✦ Cozinha ✦ Pix ✦ Local-first ✦ Sem assinatura ✦</span>
+        <span>WhatsApp assistido ✦ Pedidos ✦ Cozinha ✦ Pix ✦ Local-first ✦ Sem assinatura ✦</span>
+      </div>
+    </div>
+
     <!-- ── produto resumido ─────────────────────────────────────────── -->
     <section class="section" id="produto">
       <div class="wrap">
@@ -130,25 +143,36 @@
           <h2>O turno inteiro,<br>em um só lugar.</h2>
           <p>Do WhatsApp à entrega. Sem planilha no meio.</p>
         </div>
-        <div class="product-strip reveal">
+        <div class="play-carousel reveal" data-carousel>
+        <div class="product-strip" data-track>
           <article class="product-card">
+            <span class="product-ico" aria-hidden="true">💬</span>
             <h3>WhatsApp assistido</h3>
             <p>Lê a conversa, prepara a resposta e organiza o pedido. Você
               revisa e envia.</p>
           </article>
           <article class="product-card">
+            <span class="product-ico" aria-hidden="true">🍳</span>
             <h3>Pedidos e cozinha</h3>
             <p>Do primeiro “oi” ao KDS, à entrega e ao pós-venda.</p>
           </article>
           <article class="product-card">
+            <span class="product-ico" aria-hidden="true">💸</span>
             <h3>Pix do seu jeito</h3>
             <p>Mercado Pago ou confirmação manual. O dinheiro não passa pelo app.</p>
           </article>
           <article class="product-card">
+            <span class="product-ico" aria-hidden="true">🏠</span>
             <h3>Local-first</h3>
             <p>Seus dados na sua máquina. Sem assinatura, sem servidor central.</p>
           </article>
         </div>
+        <div class="carousel-controls">
+          <button class="carousel-btn" type="button" data-prev aria-label="Slide anterior">←</button>
+          <div class="carousel-dots" data-dots></div>
+          <button class="carousel-btn" type="button" data-next aria-label="Próximo slide">→</button>
+        </div>
+      </div>
         <p class="product-link reveal">
           <a class="text-link" href="produto.html">Ver a jornada em vídeo, os recursos e o produto completo →</a>
         </p>
@@ -315,6 +339,40 @@
         btn.textContent = 'Copiado';
         setTimeout(() => { btn.textContent = antigo; }, 1600);
       });
+    });
+
+    document.querySelectorAll('[data-carousel]').forEach((car) => {
+      const track = car.querySelector('[data-track]');
+      const cards = [...track.querySelectorAll('.product-card')];
+      const prev = car.querySelector('[data-prev]');
+      const next = car.querySelector('[data-next]');
+      const dots = car.querySelector('[data-dots]');
+      let idx = 0;
+      const passo = () => cards[0]
+        ? cards[0].getBoundingClientRect().width + 14 : 280;
+      const update = () => {
+        [...dots.children].forEach((d, i) => d.classList.toggle('on', i === idx));
+      };
+      const go = (i) => {
+        idx = (i + cards.length) % cards.length;
+        track.scrollTo({ left: idx * passo(), behavior: 'smooth' });
+        update();
+      };
+      cards.forEach((_, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'carousel-dot';
+        b.setAttribute('aria-label', 'Slide ' + (i + 1));
+        b.addEventListener('click', () => go(i));
+        dots.appendChild(b);
+      });
+      if (prev) prev.addEventListener('click', () => go(idx - 1));
+      if (next) next.addEventListener('click', () => go(idx + 1));
+      track.addEventListener('scroll', () => {
+        const i = Math.round(track.scrollLeft / passo());
+        if (i !== idx && i >= 0 && i < cards.length) { idx = i; update(); }
+      }, { passive: true });
+      update();
     });
   </script>
 </body>
