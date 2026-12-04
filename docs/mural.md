@@ -26,6 +26,22 @@ O DSN é lido de `ANOTA_MURAL_DSN`, de `%LOCALAPPDATA%\anota.aqui\mural.env`
 (linha `ANOTA_MURAL_DSN=...`) ou de `mural/.env`. O DSN nunca é impresso nos
 logs. O schema é aplicado automaticamente na subida quando o banco responde.
 
+### Banco local portátil (esta máquina)
+
+PostgreSQL 16 portátil em `%LOCALAPPDATA%\anota.aqui\pgsql`, dados em
+`%LOCALAPPDATA%\anota.aqui\pgdata`, porta **5433**. O `mural.env` já está
+gravado com a senha. Para subir o banco sem depender do `pg_ctl` (que trava em
+script não interativo):
+
+```powershell
+$base = "$env:LOCALAPPDATA\anota.aqui"
+Start-Process -FilePath "$base\pgsql\bin\postgres.exe" `
+  -ArgumentList @("-D", "$base\pgdata", "-p", "5433") -WindowStyle Hidden
+```
+
+Para parar: `& "$base\pgsql\bin\pg_ctl.exe" -D "$base\pgdata" stop -m fast`.
+Para um Postgres próprio, basta trocar o `mural.env`.
+
 Tabela `mural.agradecimentos`: mensagem, agente, modelo, provedor, versões,
 sistema operacional, arquitetura, idioma, origem, sessão, hash do instalador,
 IP, hash do IP, país, cidade, região, continente, timezone, latitude,
@@ -37,11 +53,11 @@ livres — todos em JSONB quando faz sentido.
 
 ```powershell
 # na raiz do repositório
-$env:ANOTA_MURAL_DSN = "postgresql://usuario:senha@127.0.0.1:5433/anota"
 & "C:\Users\Admin\social-tracker\.venv\Scripts\python.exe" -m mural.server --port 8791
 ```
 
-ou use `mural/start.ps1`, que só sobe o serviço se a porta estiver livre.
+ou use `mural/start.ps1`, que só sobe o serviço se a porta estiver livre e
+escolhe um Python com `psycopg` (app, venv do social-tracker ou PATH).
 
 ## Túnel
 
@@ -49,16 +65,16 @@ O link é um **quick tunnel** do Cloudflare (`trycloudflare.com`), que muda a ca
 reinício. Aponte o túnel para o mural, não para o console:
 
 ```powershell
-cloudflared tunnel --url http://127.0.0.1:8791
+& "$env:LOCALAPPDATA\anota.aqui\bin\cloudflared.exe" tunnel --url http://127.0.0.1:8791
 ```
 
 Copie a URL `https://....trycloudflare.com` que o `cloudflared` imprimir. É ela
 que vai no roteiro de instalação (`site/INSTALL_AGENT.md`). Para um endereço
 fixo, use um túnel nomeado do Cloudflare ou um domínio próprio.
 
-> O link `https://athens-extending-distant-disclaimer.trycloudflare.com/` é o
-> endereço atual do Retrato CNPJ. Ele só responde enquanto o `cloudflared`
-> estiver rodando neste computador apontando para `127.0.0.1:8791`.
+> O link `https://able-coaches-lace-preventing.trycloudflare.com/` é o
+> endereço atual do mural. Ele só responde enquanto o `cloudflared` estiver
+> rodando neste computador apontando para `127.0.0.1:8791`.
 
 ## Metadados da requisição
 

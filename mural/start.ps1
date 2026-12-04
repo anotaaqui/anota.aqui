@@ -39,7 +39,16 @@ if (-not $env:ANOTA_MURAL_DSN) {
     Write-Warning "ANOTA_MURAL_DSN nao configurado: a pagina abre, mas o POST responde 503."
 }
 
-$python = Join-Path $env:LOCALAPPDATA "anota.aqui\app\python\python.exe"
+$python = $env:ANOTA_MURAL_PYTHON
+if (-not $python) {
+    $python = Join-Path $env:LOCALAPPDATA "anota.aqui\app\python\python.exe"
+}
+if (-not (Test-Path -LiteralPath $python)) {
+    $venv = Join-Path $env:USERPROFILE "social-tracker\.venv\Scripts\python.exe"
+    if (Test-Path -LiteralPath $venv) {
+        $python = $venv
+    }
+}
 if (-not (Test-Path -LiteralPath $python)) {
     $python = (Get-Command python -ErrorAction SilentlyContinue).Source
 }
