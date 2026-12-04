@@ -2,7 +2,8 @@
 
 Site institucional estático do anota.aqui, publicado no GitHub Pages.
 
-- `index.html` — página principal
+- `index.html` — página principal (pré-lançamento, 3 passos)
+- `produto.html` — produto completo (jornada, vídeos, recursos)
 - `instalar.html` — guia de instalação (pré-lançamento, janeiro)
 - `INSTALL_AGENT.md` — roteiro que o OpenCode segue
 - `CONTRIBUTING.md` — como propor threads, dados e agentes
