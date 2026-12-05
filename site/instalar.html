@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Instalar o anota.aqui — pré-lançamento (janeiro)</title>
-  <meta name="description" content="Guia de instalação do anota.aqui com OpenCode no Windows. Pré-lançamento: repositório de código público agora; executável será publicado em janeiro. Instale o OpenCode, siga o roteiro e prepare o DeepSeek.">
+  <title>Instalar o anota.aqui — pelo código</title>
+  <meta name="description" content="Guia de instalação do anota.aqui com OpenCode no Windows. Clone o repositório público, instale as dependências Python e rode o console. Sem instalador.">
   <meta name="theme-color" content="#f7f3ea">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -34,14 +34,14 @@
         <a href="desenvolvedores.html#dados">Dados</a>
         <a href="index.html#perguntas">Perguntas</a>
       </nav>
-      <span class="soon-pill">Lançamento em janeiro</span>
+      <span class="soon-pill">Código público</span>
     </div>
   </header>
 
   <main id="conteudo">
     <section class="install-hero guide-hero">
       <div class="wrap guide-wrap">
-        <p class="eyebrow">Pré-lançamento · Windows · janeiro</p>
+        <p class="eyebrow">Windows · código público</p>
         <h1 class="display">Instalar o<br><em>anota.aqui</em>.</h1>
         <div class="hero-stickers" aria-hidden="true">
           <span class="sticker s-yellow">Windows</span>
@@ -49,13 +49,13 @@
           <span class="sticker s-pink">sem admin</span>
         </div>
         <p class="hero-lead">
-          O repositório de código é público agora; o executável será publicado em janeiro.
-          Até lá, instale o OpenCode e deixe o roteiro preparar o terreno.
-          O roteiro abaixo é o mesmo que o seu agente vai seguir.
+          O repositório é público; a instalação é pelo código. Instale o
+          OpenCode e deixe o roteiro preparar o ambiente. O roteiro abaixo é o
+          mesmo que o seu agente vai seguir.
         </p>
         <p class="launch-line">
           <span class="launch-dot" aria-hidden="true"></span>
-          Código público agora · executável em janeiro
+          Código público · instalação pelo repositório
         </p>
         <div class="install-actions">
           <a class="btn btn-accent" href="#passo-1">Começar pelo OpenCode</a>
@@ -86,12 +86,17 @@
           <div>
             <h2>Peça a instalação</h2>
             <p>Abra o OpenCode e cole a instrução abaixo. Ele lê o roteiro
-              público, confere o ambiente, instala o anota.aqui quando o
-              executável abrir em janeiro e conduz o teste com você.</p>
+              público, clona o repositório, instala as dependências e sobe o
+              console; depois conduz o teste com você.</p>
             <div class="prompt-box">
               <code id="prompt">Siga o roteiro de instalação em https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md</code>
               <button class="copy-btn" type="button" data-copy="#prompt">Copiar</button>
             </div>
+            <p class="guide-small">Ou faça manualmente:</p>
+            <code class="cmd" style="display:block;white-space:pre-wrap">git clone https://github.com/anotaaqui/anota.aqui C:\anota.aqui
+cd C:\anota.aqui
+python -m pip install -r python\requirements.txt
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1</code>
             <p class="guide-small">O roteiro é seguro: não envia mensagens no
               WhatsApp, não imprime chaves e não publica dados. Ele pede a sua
               confirmação para o QR e para a chave do DeepSeek.</p>
@@ -119,8 +124,8 @@
           <span class="guide-num">4</span>
           <div>
             <h2>Conecte o WhatsApp</h2>
-            <p>Na primeira abertura, o anota.aqui abre um
-              <strong>Firefox Developer Edition dedicado</strong> no WhatsApp
+            <p>Na primeira abertura, o <code>scripts\start-all.ps1</code> abre um
+              <strong>Firefox dedicado</strong> (Developer Edition ou padrão) no WhatsApp
               Web. Escaneie o QR com o celular:</p>
             <ol class="guide-list">
               <li>No celular: <strong>WhatsApp → Aparelhos conectados → Conectar um aparelho</strong>.</li>
@@ -145,8 +150,8 @@
               <li>Teste a conexão do DeepSeek em <strong>Ajustes → Triagem e respostas com LLM</strong>.</li>
             </ul>
             <p class="guide-small">Logs: <code>%LOCALAPPDATA%\anota.aqui\logs\console.log</code>
-              e <code>install.log</code>. Para encerrar, use o atalho
-              <strong>Parar anota.aqui</strong>.</p>
+              e <code>console.err.log</code>. Para encerrar, rode
+              <code>scripts\stop-anota.ps1</code>.</p>
           </div>
         </article>
 
@@ -158,8 +163,8 @@
               <li><strong>winget não encontrado:</strong> atualize o App Installer pela Microsoft Store ou instale o OpenCode pela documentação oficial.</li>
               <li><strong>PowerShell bloqueia scripts:</strong> rode <code>Set-ExecutionPolicy -Scope Process Bypass</code> na janela atual; não altere a política da máquina.</li>
               <li><strong>Console não abre:</strong> confira a porta 8790 e o <code>console.err.log</code>.</li>
-              <li><strong>WhatsApp não lê:</strong> confirme o Firefox aberto pelo atalho e a porta 9222 em <code>127.0.0.1</code>. Feche as janelas do Firefox dedicado e abra de novo.</li>
-              <li><strong>Instalador ainda não público:</strong> é o esperado antes de janeiro. Entre na lista de espera.</li>
+              <li><strong>WhatsApp não lê:</strong> confirme o Firefox aberto pelo script e a porta 9222 em <code>127.0.0.1</code>. Feche as janelas do Firefox dedicado e abra de novo.</li>
+              <li><strong>Python, Git ou Firefox ausente:</strong> instale com <code>winget</code> e rode <code>scripts\start-all.ps1</code> de novo.</li>
             </ul>
           </div>
         </article>
@@ -167,7 +172,7 @@
         <div class="guide-cta">
           <div>
             <h2>Janeiro é o lançamento.</h2>
-            <p>O repositório de código é público agora; o executável será publicado em janeiro.
+            <p>O repositório de código é público agora; a instalação é pelo código público.
               Enquanto isso, o OpenCode já pode ser instalado e o roteiro já
               pode ser lido. Entre na lista para ser avisado.</p>
           </div>
@@ -194,7 +199,7 @@
             </svg>
             <span class="wordmark">anota<span class="dot">.</span>aqui</span>
           </a>
-          <p>Console de operação para restaurantes. Pré-lançamento: repositório de código público agora; executável em janeiro.</p>
+          <p>Console de operação para restaurantes. Pré-lançamento: repositório de código público agora; instalação pelo código.</p>
         </div>
         <div class="footer-col">
           <h4>Guia</h4>
@@ -225,7 +230,7 @@
       </div>
       <div class="footer-bottom">
         <span>© <span id="ano">2026</span> anota.aqui. Código sob licença MIT.</span>
-        <span>Pré-lançamento: repositório de código público agora; executável em janeiro.</span>
+        <span>Pré-lançamento: repositório de código público agora; instalação pelo código.</span>
       </div>
     </div>
   </footer>

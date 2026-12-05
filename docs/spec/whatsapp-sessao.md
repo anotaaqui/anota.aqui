@@ -250,7 +250,7 @@ Sem modal bloqueante; o QR fica no próprio card e a tela continua navegável.
 | QR expira durante a leitura | polling de 2 s + hash; renova a imagem |
 | Duas instâncias do console | lock de processo + single-flight |
 | “Retrato CNPJ” em outro navegador | não copiar cookies; vincular a mesma conta via QR |
-| Dependência nova no instalador | `qrcode` é pequeno e puro Python; empacotar no PyInstaller |
+| Dependência nova no runtime | `qrcode` é pequeno e puro Python; adicionar ao `requirements.txt` |
 
 **Em aberto:** confirmar qual número/conta deve ser vinculado. O plano assume a
 conta do celular do operador; o perfil do “Retrato CNPJ” não é reutilizável

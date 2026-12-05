@@ -25,12 +25,12 @@ Ele cria **`anota.aqui`** na Área de Trabalho, com o ícone da marca, apontando
 
 ## Pré-requisitos
 
-- Python 3.11+ disponível no PATH (ou o runtime instalado pelo projeto).
-- Rodar **uma vez** o instalador, que cria o Firefox Developer Edition e o perfil
-  dedicado:
+- Python 3.11+ disponível no PATH.
+- Firefox (Developer Edition ou padrão, 128+) instalado. O
+  `scripts\start-all.ps1` cria o perfil dedicado na primeira execução.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer\install.ps1 -LaunchFirefox
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
 ```
 
 Sem esse setup, o atalho abre o console e o WhatsApp no Firefox padrão; a leitura

@@ -43,7 +43,8 @@ Para parar: `& "$base\pgsql\bin\pg_ctl.exe" -D "$base\pgdata" stop -m fast`.
 Para um Postgres próprio, basta trocar o `mural.env`.
 
 Tabela `mural.agradecimentos`: mensagem, agente, modelo, provedor, versões,
-sistema operacional, arquitetura, idioma, origem, sessão, hash do instalador,
+sistema operacional, arquitetura, idioma, origem, sessão, hash do pacote de
+instalação (legado),
 IP, hash do IP, país, cidade, região, continente, timezone, latitude,
 longitude, ASN, organização, user agent, accept-language, referer, host,
 CF-Ray, método, caminho, cabeçalhos (sem `authorization`/`cookie`) e metadados

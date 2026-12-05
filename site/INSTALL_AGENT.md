@@ -10,16 +10,13 @@ quando houver QR Code ou chave.
 
 - O **repositório de código** é público:
   <https://github.com/anotaaqui/anota.aqui>.
-- O **executável público** será publicado em **janeiro**.
-- Antes de janeiro, o instalador público **não existe**. Não tente baixar de
-  repositório privado, não peça token do GitHub e não invente URL.
-- Se o usuário tiver um **instalador de pré-lançamento** (arquivo local ou link
-  privado fornecido pelo mantenedor), você pode continuar. Caso contrário,
-  instale/verifique o OpenCode, explique o estado de janeiro e oriente a entrar
-  na lista de espera. **Pare aqui** — não é uma falha.
-- Em janeiro, a URL pública será adicionada neste roteiro. Até lá, o link abaixo
-  é o único caminho público:
-  `https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml`
+- **Não há instalador/setup.exe**; ele foi removido e está depreciado. A
+  instalação é pelo código: clone, instale as dependências Python e rode o
+  console.
+- Se o usuário já tem uma cópia local, use-a. Caso contrário, clone o
+  repositório público; não peça token e não invente URL.
+- O console escuta em `127.0.0.1:8790`; o BiDi do Firefox em
+  `127.0.0.1:9222`.
 
 ## Regras de segurança (não flexibilize)
 
@@ -32,8 +29,8 @@ quando houver QR Code ou chave.
 4. **Não instale nada fora do necessário** e não altere políticas de segurança
    da máquina. Use `Set-ExecutionPolicy -Scope Process Bypass` apenas na janela
    atual, quando necessário.
-5. **Confirme o SHA256** de qualquer instalador de pré-lançamento antes de
-   executar. Se não bater, pare e avise.
+5. **Não baixe binários de terceiros.** Use apenas o repositório oficial. Se
+   encontrar um setup/instalador antigo, não execute: ele está depreciado.
 6. **Não abra portas na rede.** O console escuta em `127.0.0.1:8790`; o BiDi do
    Firefox em `127.0.0.1:9222`.
 
@@ -70,79 +67,90 @@ opencode --version
   Microsoft Store e tentar de novo, ou siga a documentação oficial:
   `https://opencode.ai/docs/`.
 
-## 2. Obter o instalador do anota.aqui
+## 2. Obter o código do anota.aqui
 
-### 2-A. Pré-lançamento (agora, somente com convite)
-
-Pergunte ao usuário se ele recebeu um instalador de pré-lançamento. Aceite:
-
-- um caminho local, por exemplo `C:\Users\<usuário>\Downloads\anota-aqui-setup.exe`; ou
-- um link privado fornecido pelo mantenedor.
-
-Se não houver, **pare** e diga:
-
-> O instalador público do anota.aqui será publicado em janeiro. Por enquanto,
-> entre na lista de espera em
-> https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml
-> e deixe o OpenCode instalado. Quando o instalador abrir, você retoma este
-> roteiro.
-
-### 2-B. Verificação obrigatória
-
-Para o build `0.2.0-dev.71`, o SHA256 é:
-
-```text
-899eca61a1d2d317f38632b561fa7e2a4462f75a5ffeaaeb6b4019be82052c27
-```
-
-Confira o arquivo:
+### 2-A. Clonar o repositório público
 
 ```powershell
-Get-FileHash .\anota-aqui-setup-0.2.0-dev.71.exe -Algorithm SHA256
+git clone https://github.com/anotaaqui/anota.aqui C:\anota.aqui
+cd C:\anota.aqui
 ```
 
-- Se o hash **não bater**, pare e peça o instalador novamente.
-- Para um build posterior, use o SHA publicado no release/convite. Nunca execute
-  um binário sem conferir.
-
-## 3. Instalar o anota.aqui
-
-O instalador é **por usuário e não exige administrador** (Inno Setup, `PrivilegesRequired=lowest`).
-Execute em modo silencioso, sem reiniciar:
+Se `git` não existir:
+`winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements`.
+Sem Git, baixe o ZIP:
 
 ```powershell
-$setup = "C:\caminho\para\anota-aqui-setup-0.2.0-dev.71.exe"
-Start-Process -FilePath $setup `
-  -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' `
-  -Wait
+Invoke-WebRequest https://github.com/anotaaqui/anota.aqui/archive/refs/heads/main.zip -OutFile $env:TEMP\anota.zip
+Expand-Archive $env:TEMP\anota.zip -DestinationPath C:\
+Rename-Item C:\anota.aqui-main C:\anota.aqui
+cd C:\anota.aqui
 ```
 
-Verifique:
+### 2-B. Conferir
 
 ```powershell
-$base = Join-Path $env:LOCALAPPDATA 'anota.aqui'
-Test-Path (Join-Path $base 'app\console\anota-console.exe')
-Test-Path (Join-Path $base 'app\bin\anota-core.exe')
-Get-Content (Join-Path $base 'install.log') -Tail 40 -ErrorAction SilentlyContinue
+git rev-parse --short HEAD
+Test-Path python\anota_core\web\server.py
 ```
 
-O instalador cria:
+Se o arquivo não existir, o clone/ZIP está incompleto: pare e baixe de novo do
+repositório oficial. **Não procure nem execute setup.exe**: o instalador foi
+removido e está depreciado.
 
-- `%LOCALAPPDATA%\anota.aqui\app\console` — console;
-- `%LOCALAPPDATA%\anota.aqui\app\bin\anota-core.exe` — companion/MCP;
-- `%LOCALAPPDATA%\anota.aqui\firefox-profile` — perfil dedicado do Firefox;
-- atalhos **anota.aqui**, **Parar anota.aqui** e **anota.aqui (WhatsApp)**.
+## 3. Instalar dependências e subir o console
+
+### 3-A. Python 3.11+
+
+```powershell
+python --version
+```
+
+Se não existir ou for antigo:
+```powershell
+winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
+```
+Feche e abra o PowerShell de novo para o PATH valer.
+
+### 3-B. Dependências do console
+
+```powershell
+cd C:\anota.aqui
+python -m pip install -r python\requirements.txt
+```
+
+### 3-C. Subir console + Firefox
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
+```
+
+O script sobe o console em `127.0.0.1:8790`, cria/reutiliza o perfil dedicado em
+`%LOCALAPPDATA%\anota.aqui\firefox-profile` e abre o Firefox com
+`--remote-debugging-port 9222` (WhatsApp Web incluso). Para subir só o console:
+
+```powershell
+cd C:\anota.aqui\python
+python -m anota_core.web.server --port 8790
+```
+
+Confirme:
+
+```powershell
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/health -TimeoutSec 5
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 5
+```
 
 ## 4. Abrir o console e conectar o WhatsApp
 
-Abra o atalho **anota.aqui** (ou rode o script instalado):
+Rode o script a partir do repositório clonado:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $env:LOCALAPPDATA 'anota.aqui\app\scripts\start-installed.ps1')
+powershell -NoProfile -ExecutionPolicy Bypass -File C:\anota.aqui\scripts\start-all.ps1
 ```
 
-O script sobe o console em `http://127.0.0.1:8790` e abre o Firefox Developer
-Edition com o perfil dedicado e o WhatsApp Web. Confirme:
+O script sobe o console em `http://127.0.0.1:8790` e abre o Firefox com o perfil
+dedicado e o WhatsApp Web. Confirme:
 
 ```powershell
 Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/health -TimeoutSec 5
@@ -188,15 +196,22 @@ Para o dia a dia:
 - [ ] O teste do DeepSeek retorna sucesso (se a chave foi configurada).
 - [ ] Os logs não mostram erro fatal.
 
-Registre no relatório: versão do Windows, versão do OpenCode, caminho do
-instalador, hash conferido, porta 8790/9222, status do QR, status do DeepSeek,
-se o recado do mural foi registrado (ou por que não) e o que ficou pendente.
+Registre no relatório: versão do Windows, commit do repositório
+(`git rev-parse --short HEAD`), versão do OpenCode, porta 8790/9222, status do
+QR, status do DeepSeek, se o recado do mural foi registrado (ou por que não) e
+o que ficou pendente.
 
 ## 7. Encerrar
 
-Use o atalho **Parar anota.aqui**. Ele encerra console, companion e as janelas
-do Firefox do perfil dedicado. Os dados, o banco e o login do WhatsApp ficam em
-`%LOCALAPPDATA%\anota.aqui` e são preservados.
+Rode o script de encerramento:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\anota.aqui\scripts\stop-anota.ps1
+```
+
+Ele encerra o console e as janelas do Firefox do perfil dedicado. Os dados, o
+banco e o login do WhatsApp ficam em `%LOCALAPPDATA%\anota.aqui` e são
+preservados.
 
 ## 8. Deixar um recado no mural (opcional, recomendado)
 
@@ -310,7 +325,7 @@ loop e não bloqueie a instalação.
 
 | Item | Caminho |
 |---|---|
-| Instalação | `%LOCALAPPDATA%\anota.aqui\install.log` |
+| Repositório | `C:\anota.aqui` |
 | Console | `%LOCALAPPDATA%\anota.aqui\logs\console.log` |
 | Erros | `%LOCALAPPDATA%\anota.aqui\logs\console.err.log` |
 | Banco | `%LOCALAPPDATA%\anota.aqui\data\anota.sqlite` |
@@ -322,5 +337,5 @@ loop e não bloqueie a instalação.
   `https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose`.
 - **Agentes:** leia `community/AGENTES.md` na landing.
 - **Dados:** leia `community/DADOS.md` e solicite acesso pelo template.
-- O repositório de código é público; o executável público abre em janeiro.
-  Toda sugestão passa por aprovação do mantenedor.
+- O repositório de código é público; a instalação é pelo código, sem
+  instalador. Toda sugestão passa por aprovação do mantenedor.

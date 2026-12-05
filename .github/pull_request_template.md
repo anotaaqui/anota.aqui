@@ -20,6 +20,10 @@
 
 ## Checklist
 
+- [ ] Branch + PR (sem commit direto em `main`)
+- [ ] CI verde (`core`, `python`, `gates`, `spikes`)
+- [ ] Avaliação humana registrada antes do merge
+- [ ] Plano de rollback descrito
 - [ ] Migração nova quando o schema mudou
 - [ ] Contrato MCP atualizado quando uma tool mudou
 - [ ] `CHANGELOG.md` atualizado

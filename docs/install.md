@@ -1,128 +1,146 @@
-# Instalação
+# Instalação (código público)
 
-Instalador único para Windows que monta e valida o pipeline inteiro.
+O anota.aqui é instalado a partir do repositório público. **Não há mais
+instalador/setup.exe**; o empacotamento antigo foi removido em 05/12/2026.
 
-## Pré-lançamento (janeiro)
+## Pré-requisitos
 
-O instalador por usuário (sem admin nem Python) do build `v0.2.0-dev.71` está
-pronto, mas **o repositório de código é público agora; o executável público será
-publicado em janeiro**. O binário de pré-lançamento é privado e não deve ser
-redistribuído.
+- Windows 10 ou 11, 64 bits, com PowerShell.
+- Python 3.11+ no PATH.
+- Firefox (Developer Edition ou padrão, 128+) para o WebDriver BiDi em 9222.
+- Git (ou o ZIP do repositório).
+- Cerca de 2 GB livres.
+- Celular com WhatsApp para o QR.
 
-- Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe` (58,75 MB)
-- SHA256: `899eca61a1d2d317f38632b561fa7e2a4462f75a5ffeaaeb6b4019be82052c27`
-- Hashes: `SHA256SUMS.txt` no mesmo release privado
-
-## Instalação guiada pelo OpenCode
-
-O caminho público (a partir de janeiro) é a landing:
-
-- Guia: https://anotaaqui.github.io/instalar.html
-- Roteiro do agente: https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md
-- Lista de espera: https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml
-
-O agente instala o OpenCode, segue o roteiro, confere o SHA256, instala o
-anota.aqui e conduz o QR do WhatsApp e o teste. Antes de janeiro, o roteiro para
-no gate de lançamento.
+Instalação das dependências do sistema via `winget` (quando ausentes):
 
 ```powershell
-Get-FileHash .\anota-aqui-setup-0.2.0-dev.71.exe -Algorithm SHA256
+winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
+winget install --id Mozilla.Firefox -e --accept-source-agreements --accept-package-agreements
+winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
 ```
 
-O setup instala em `%LOCALAPPDATA%\anota.aqui\app`:
+Se o `winget` não existir, instale Python, Firefox e Git pelos sites oficiais e
+volte. Não é preciso administrador para rodar o console; o Python por usuário é
+suficiente.
 
-| Item | Destino |
-|---|---|
-| Console `anota-console.exe` (PyInstaller) | `app\console` |
-| Companion `anota-core.exe` | `app\bin` |
-| Scripts de iniciar/parar | `app\scripts` |
-| Atalhos **anota.aqui**, **Parar anota.aqui** e **anota.aqui (WhatsApp)** | Área de Trabalho e Menu Iniciar |
-| Firefox Developer Edition + perfil dedicado com BiDi em 9222 | `%LOCALAPPDATA%\anota.aqui\firefox-profile` |
-
-Dados, banco e login do WhatsApp ficam em `%LOCALAPPDATA%\anota.aqui` e são preservados na desinstalação. O atalho **Parar anota.aqui** encerra console, companion e as janelas do Firefox do perfil dedicado.
-
-Para gerar o setup a partir do código:
+## 1. Clonar o repositório
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
+git clone https://github.com/anotaaqui/anota.aqui C:\anota.aqui
+cd C:\anota.aqui
 ```
 
-Requisitos de build: Python + PyInstaller, Inno Setup 6 e `core\dist\anota-core.exe`.
-
-## Uso (a partir do código)
+Sem Git, baixe o ZIP e extraia em `C:\anota.aqui`:
 
 ```powershell
-# ver o plano sem gravar nada
-powershell -ExecutionPolicy Bypass -File installer\install.ps1 -DryRun
-
-# instalar tudo e abrir o Firefox no WhatsApp Web
-powershell -ExecutionPolicy Bypass -File installer\install.ps1 -LaunchFirefox
-
-# só verificar
-powershell -ExecutionPolicy Bypass -File installer\install.ps1 -VerifyOnly
-
-# desinstalar (mantém dados e o login do WhatsApp)
-powershell -ExecutionPolicy Bypass -File installer\uninstall.ps1
+Invoke-WebRequest https://github.com/anotaaqui/anota.aqui/archive/refs/heads/main.zip -OutFile $env:TEMP\anota.zip
+Expand-Archive $env:TEMP\anota.zip -DestinationPath C:\
+Rename-Item C:\anota.aqui-main C:\anota.aqui
+cd C:\anota.aqui
 ```
 
-Flags úteis: `-SkipDependencies`, `-SkipFirefox`, `-SkipOpenCode`, `-SkipSkills`, `-SkipBuild`, `-VerifyOnly`, `-Uninstall`, `-PurgeData`.
+## 2. Dependências Python
 
-## O que ele faz
+```powershell
+python -m pip install -r python\requirements.txt
+```
 
-| Etapa | Ação |
-|---|---|
-| 1. Pré-checagem | Windows 10+, x64/ARM64, PowerShell 5.1+, detecta privilégio |
-| 2. Dependências | instala **Bun**, **OpenCode** e **Firefox Developer Edition** via winget quando ausentes |
-| 3. Build | `bun install`, gate de migrações/contratos, testes, `build:exe` |
-| 4. Binários | copia `anota-core.exe` para `%LOCALAPPDATA%\anota.aqui\bin`, confere SHA256 e migra o banco |
-| 5. Perfil do Firefox | cria o perfil dedicado em `%LOCALAPPDATA%\anota.aqui\firefox-profile`; o atalho abre com `--remote-debugging-port 9222` |
-| 6. OpenCode | registra o MCP `anota` e instala as skills em `~/.config/opencode/skills` |
-| 7. Verificação | roda o MCP de verdade e valida binário, perfil, config e skills |
+O console usa a biblioteca padrão; o `requirements.txt` instala o
+`websocket-client` usado pelo BiDi. Se `python` não for encontrado, feche e abra
+o PowerShell de novo depois de instalar o Python.
 
-## Por que Firefox Developer Edition
+## 3. Subir o console e o Firefox
 
-O Firefox é o navegador do perfil dedicado e expõe WebDriver BiDi com
-`--remote-debugging-port 9222`, que o companion usa para ler a conversa aberta do
-WhatsApp. A leitura é feita pela porta BiDi. O perfil dedicado também é a
-recomendação de segurança do produto: o agente opera em um perfil sem os seus
-logins pessoais.
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
+```
 
-## O que continua manual
+O script:
 
-O instalador **não** faz e avisa no relatório:
+- sobe o console em `http://127.0.0.1:8790` (ou reutiliza o que já está no ar);
+- cria/reutiliza o perfil dedicado em
+  `%LOCALAPPDATA%\anota.aqui\firefox-profile`;
+- abre o Firefox com `--remote-debugging-port 9222` e as abas do webapp e do
+  WhatsApp Web.
 
-1. **Chave do modelo** — `opencode auth login` (DeepSeek).
-2. **Login no WhatsApp** — abrir o WhatsApp Web no perfil e ler o QR Code.
-3. **Impressora térmica** — instalar o driver e informar o nome (fase F2).
+Para subir só o console:
 
-## Saída
+```powershell
+cd python
+python -m anota_core.web.server --port 8790
+```
 
-- Log completo: `%LOCALAPPDATA%\anota.aqui\install.log`
-- Binários: `%LOCALAPPDATA%\anota.aqui\bin`
-- Banco: `%LOCALAPPDATA%\anota.aqui\data\anota.sqlite`
-- Perfil: `%LOCALAPPDATA%\anota.aqui\firefox-profile`
+Confirme:
 
-## Atalho de uso diário
+```powershell
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8790/health -TimeoutSec 5
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9222/json/version -TimeoutSec 5
+```
 
-Depois da instalação, crie o atalho da Área de Trabalho:
+## 4. Conectar o WhatsApp
+
+Na janela do Firefox dedicado:
+
+1. Abra no celular **WhatsApp → Aparelhos conectados → Conectar um aparelho**.
+2. Escaneie o QR.
+3. Abra uma conversa de teste; o console lê a conversa aberta via BiDi.
+
+O console **não envia** mensagens sozinho; ele prepara e o humano confirma.
+
+## 5. Configurar o DeepSeek (opcional, recomendado)
+
+1. Compre **US$ 2 ou US$ 5** de crédito em
+   <https://platform.deepseek.com/top_up> e crie uma API key.
+2. No OpenCode, rode `opencode auth login` e escolha DeepSeek.
+3. No console, abra **Ajustes → Triagem e respostas com LLM**, informe a chave,
+   salve e clique em **Testar conexão**.
+4. A chave fica cifrada com DPAPI no computador; não é devolvida pela API.
+
+Sem chave, a triagem funciona por regras locais.
+
+## 6. Atalhos (opcional)
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
+powershell -ExecutionPolicy Bypass -File scripts\install-stop-shortcut.ps1
 ```
 
-Ele inicia o console, abre o Firefox no perfil dedicado com BiDi e carrega o
-webapp e o WhatsApp Web. Detalhes em [Iniciar tudo](start.md).
+O primeiro cria **anota.aqui** na Área de Trabalho apontando para
+`scripts\start-all.ps1`; o segundo cria **Parar anota.aqui**.
 
-## Códigos de saída
+## 7. Encerrar
 
-- `0` — pipeline completo (pode haver avisos de passos humanos).
-- `1` — alguma verificação falhou; veja o relatório.
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\stop-anota.ps1
+```
 
-## Solução de problemas
+O script encerra o console e as janelas do Firefox do perfil dedicado. Dados,
+banco e login do WhatsApp ficam em `%LOCALAPPDATA%\anota.aqui` e são
+preservados.
 
-| Sintoma | Ação |
+## Atualizar
+
+```powershell
+cd C:\anota.aqui
+git pull
+python -m pip install -r python\requirements.txt
+```
+
+Reinicie o console depois de atualizar.
+
+## O que continua manual
+
+1. Login no WhatsApp (QR).
+2. Chave do modelo (`opencode auth login` / Ajustes).
+3. Driver e nome da impressora térmica.
+
+## Arquivos
+
+| Item | Caminho |
 |---|---|
-| winget falha ao instalar Firefox | rode o terminal como administrador |
-| `opencode mcp add` falha | o instalador cria a config se ela ainda não existir; senão, adicione `mcp.servers.anota` manualmente |
-| leitura não aparece | confirme o Firefox aberto pelo atalho e a porta 9222 em `127.0.0.1` |
-| sessão BiDi travada | feche o Firefox e abra de novo pelo atalho; a sessão é encerrada junto |
+| Repositório clonado | `C:\anota.aqui` |
+| Console (log) | `%LOCALAPPDATA%\anota.aqui\logs\console.log` |
+| Console (erros) | `%LOCALAPPDATA%\anota.aqui\logs\console.err.log` |
+| Banco | `%LOCALAPPDATA%\anota.aqui\data\anota.sqlite` |
+| Perfil Firefox | `%LOCALAPPDATA%\anota.aqui\firefox-profile` |

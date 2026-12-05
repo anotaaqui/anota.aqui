@@ -24,14 +24,15 @@
 
 ## Fluxo de branches
 
-- `main` é sempre executável.
-- Mudanças entram por branch curta + PR, mesmo em repositório privado.
-- Recomendado proteger `main`: PR obrigatório, CI verde, sem force push, histórico linear.
+- `main` é sempre executável e **protegida**: sem push direto, sem force push.
+- Toda mudança entra por branch curta + PR, com CI verde e avaliação humana.
+- O PR precisa dos checks `core`, `python`, `gates` e `spikes`.
+- Uma thread por PR; descreva o problema, a solução e o rollback.
 
 ## Colaboração
 
-- O repositório de código é **público**; o executável público será publicado em
-  **janeiro**.
+- O repositório de código é **público**; a instalação é pelo código, sem
+  instalador.
 - Contribuições de código entram por **PR** para `main`, com CI verde e os gates
   abaixo. O mantenedor revisa e aprova; nada é mesclado automaticamente.
 - As threads da comunidade ficam nas issues da landing e do repositório de
@@ -73,5 +74,5 @@ git clone https://github.com/anotaaqui/anota.aqui.git
 cd anota.aqui
 ```
 
-O clone é público e não exige autenticação. O executável público será
-publicado em janeiro; até lá, o instalador de pré-lançamento é privado.
+O clone é público e não exige autenticação. A instalação é pelo código; não há
+instalador/setup.exe.

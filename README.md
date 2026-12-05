@@ -71,43 +71,25 @@ Cada clique em **anota.aqui** na Área de Trabalho:
 
 Flags, logs e pré-requisitos em [docs/start.md](docs/start.md).
 
-## Pré-lançamento (janeiro)
+## Instalação (código público)
 
-O instalador por usuário (sem admin) do build `v0.2.0-dev.71` está pronto, mas
-**o repositório de código é público agora e o executável público será publicado em janeiro**.
-O binário de pré-lançamento é privado e não deve ser redistribuído.
-
-- Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe`
-- SHA256: `899eca61a1d2d317f38632b561fa7e2a4462f75a5ffeaaeb6b4019be82052c27`
-- `SHA256SUMS.txt` no release privado.
-
-Instalação pública guiada pelo OpenCode:
-- Landing: https://anotaaqui.github.io/instalar.html
-- Roteiro: https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md
-- Lista de espera: https://github.com/anotaaqui/anotaaqui.github.io/issues/new?template=lista-espera.yml
-
-Conferir o hash antes de abrir:
+Não há mais instalador/setup.exe; a instalação é pelo repositório.
+Requisitos: Windows 10/11, Python 3.11+, Firefox (BiDi) e Git (ou o ZIP).
 
 ```powershell
-Get-FileHash .\anota-aqui-setup-0.2.0-dev.71.exe -Algorithm SHA256
+git clone https://github.com/anotaaqui/anota.aqui C:\anota.aqui
+cd C:\anota.aqui
+python -m pip install -r python\requirements.txt
+powershell -ExecutionPolicy Bypass -File scripts\start-all.ps1
 ```
 
-O que o instalador faz, em `%LOCALAPPDATA%\anota.aqui\app`:
+O script sobe o console em `http://127.0.0.1:8790`, cria o perfil dedicado do
+Firefox e abre o WhatsApp Web. Para encerrar:
+`powershell -ExecutionPolicy Bypass -File scripts\stop-anota.ps1`.
 
-- instala o **console** (`anota-console.exe`, PyInstaller — o cliente não precisa de Python);
-- instala o **companion** `anota-core.exe` (MCP);
-- instala o **Firefox Developer Edition** via winget quando ausente e cria o perfil dedicado `%LOCALAPPDATA%\anota.aqui\firefox-profile` com **BiDi em 9222**;
-- cria os atalhos **anota.aqui**, **Parar anota.aqui** e **anota.aqui (WhatsApp)** na Área de Trabalho e no Menu Iniciar.
-
-Dados, banco, perfil do Firefox e login do WhatsApp ficam em `%LOCALAPPDATA%\anota.aqui` e são preservados na desinstalação. Continuam manuais: login no WhatsApp (QR), chave do modelo (`opencode auth login`) e impressora térmica.
-
-Para gerar o instalador a partir do código:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File installer\build.ps1
-```
-
-Requisitos de build: Python + PyInstaller, Inno Setup 6 e `core\dist\anota-core.exe` compilado. Detalhes em [docs/install.md](docs/install.md).
+Sem Git, baixe o ZIP:
+`https://github.com/anotaaqui/anota.aqui/archive/refs/heads/main.zip`.
+Detalhes em [docs/install.md](docs/install.md).
 
 ## Rodar o console
 
@@ -142,7 +124,7 @@ python tools/check-invariants.py
 
 ## Estado
 
-`v0.2.0-dev.71`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. Instalador Windows por usuário (console + core + Firefox/BiDi) em pré-lançamento; repositório de código público agora e o executável público em janeiro. Atalho **Parar anota.aqui** e a jornada em vídeo na landing. O TS está congelado em `v0.1.0-dev.4`.
+`v0.2.0-dev.71`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. Execução local pelo código público (Python + Firefox/BiDi), sem instalador. Atalho **Parar anota.aqui** e a jornada em vídeo na landing. O TS está congelado em `v0.1.0-dev.4`.
 
 ```powershell
 cd python

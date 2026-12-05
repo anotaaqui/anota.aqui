@@ -26,6 +26,9 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 - `community/AGENTES.md`, `community/DADOS.md`, `community/THREADS.md`, `AGENTS.md` e templates de issue (thread, acesso à base, lista de espera, problema/ideia).
 - `NOTAS.md` interno: modo heurístico sem LLM como feature futura e reaproveitamento da skill de WhatsApp do “retrato CNPJ”.
 
+### Removido
+- Instalador Windows (Inno Setup/PyInstaller) e pasta `installer/`, depreciados. A instalação passa a ser pelo código público: clone + Python + `scripts/start-all.ps1`; sem `setup.exe`.
+
 ### Alterado
 - Landing: topo substituído pelos passos de instalação; navbar com Instalar/Colaborar/Dados; CTA e FAQ com lançamento em janeiro; rodapé com comunidade e roteiro.
 - `README.md` e `docs/install.md`: pré-lançamento do executável; repositório de código público agora; executável público em janeiro; link do guia/roteiro; SHA256 atual do build `0.2.0-dev.71`.
