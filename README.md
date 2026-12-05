@@ -54,6 +54,8 @@ tarefas abertas para a comunidade e agentes estão em
 - Threads/issues: <https://github.com/anotaaqui/anotaaqui.github.io/issues>
 - PRs: <https://github.com/anotaaqui/anota.aqui/pulls>
 - Aprovação final é humana; nada é mesclado automaticamente.
+- `main` protegida: PR + checks + 1 aprovação do code owner. Colaborador
+  contribui por fork + PR; só o mantenedor faz merge.
 
 ## Uso diário
 

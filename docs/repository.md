@@ -26,7 +26,10 @@
 
 - `main` é sempre executável e **protegida**: sem push direto, sem force push.
 - Toda mudança entra por branch curta + PR, com CI verde e avaliação humana.
-- O PR precisa dos checks `core`, `python`, `gates` e `spikes`.
+- O PR precisa dos checks `core`, `python`, `gates` e `spikes` e de **1
+  aprovação do code owner** (`@anotaaqui`).
+- **Colaborador não tem escrita**: contribui por fork + PR. Só o mantenedor faz
+  o merge, depois de avaliar.
 - Uma thread por PR; descreva o problema, a solução e o rollback.
 
 ## Colaboração

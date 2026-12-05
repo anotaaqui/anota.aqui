@@ -7,10 +7,12 @@ seguir este contrato.
 ## Revisão antes da main (regra permanente)
 
 - **Nenhum commit direto em `main`.** Toda mudança entra por branch curta + PR.
-- O PR precisa de **CI verde** e **avaliação humana** antes do merge.
+- `main` está protegida: PR obrigatório, checks `core`, `python`, `gates` e
+  `spikes`, **1 aprovação do code owner** (`@anotaaqui`), sem force push.
+- **Colaborador não tem acesso de escrita**: contribui por fork + PR. Só o
+  mantenedor faz o merge, depois de avaliar.
 - O mantenedor avalia escopo, testes, segredos, impacto em UX/dados e rollback.
-- A regra vale para todos, inclusive para o mantenedor; uma emergência exige PR
-  retroativo registrado e justificado.
+- A regra vale para todos; uma emergência exige PR retroativo registrado.
 - Nada é mesclado automaticamente por agente, bot ou assistente.
 
 ## Antes de codar

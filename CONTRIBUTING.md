@@ -8,8 +8,10 @@
 ## Revisão antes da main
 
 - Toda mudança nasce em branch curta e vira PR para `main`.
-- O PR precisa de CI verde (`core`, `python`, `gates`, `spikes`) e avaliação
-  humana.
+- `main` está protegida: checks `core`, `python`, `gates` e `spikes`, 1
+  aprovação do code owner, sem force push.
+- **Colaborador não tem escrita**: contribui por fork + PR. Só o mantenedor faz
+  o merge, depois de avaliar.
 - O mantenedor revisa escopo, testes, segredos, impacto em UX/dados e rollback.
 - Vale inclusive para o mantenedor; emergência exige PR retroativo registrado.
 - Nada é mesclado automaticamente por agente, bot ou assistente.

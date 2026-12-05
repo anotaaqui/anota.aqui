@@ -14,7 +14,9 @@ o seu próprio agente para cooperar. A aprovação é sempre humana.
 ## Revisão antes da main (regra permanente)
 
 - **Nenhum commit direto em `main`.** Toda mudança entra por branch + PR.
-- O PR precisa de CI verde e avaliação humana do mantenedor.
+- `main` protegida: checks `core`, `python`, `gates` e `spikes`, 1 aprovação do
+  code owner, sem force push.
+- **Colaborador não tem escrita**: fork + PR. Só o mantenedor faz o merge.
 - O mantenedor avalia escopo, testes, segredos, UX/dados e rollback.
 - Vale inclusive para o mantenedor; nada é mesclado automaticamente por agente,
   bot ou assistente.
