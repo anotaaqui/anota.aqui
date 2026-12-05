@@ -8,7 +8,7 @@
 - [x] Pagamentos (Mercado Pago + declaração do administrador)
 - [x] Servidor MCP em Python (caixa de saída, clientes, temas, pagamentos)
 - [x] Leitura do WhatsApp via WebDriver BiDi no companion
-- [ ] Empacotamento (PyInstaller) e instalador sem Bun
+- [x] Instalação pelo código; instalador/PyInstaller removidos em 05/12/2026
 - [ ] Remover TS após paridade e taguear `v0.2.0`
 
 ## Pagamentos
@@ -82,6 +82,6 @@
 - [ ] Testes de contrato do invariante no CI
 - [x] CI de testes, schema, contratos e invariantes (`.github/workflows/ci.yml`)
 - [x] Binário único do companion com SHA256 (`bun run build:exe`)
-- [x] Instalador Windows com verificação ponta a ponta (`installer/install.ps1`)
-- [ ] Assinatura Authenticode do binário
-- [ ] Repositório público (bloqueado pela checagem de marca)
+- [x] Instalação pelo código e `scripts/start-all.ps1` (instalador removido em 05/12/2026)
+- [ ] Assinatura Authenticode do companion (quando houver binário)
+- [x] Repositório público (05/12/2026)

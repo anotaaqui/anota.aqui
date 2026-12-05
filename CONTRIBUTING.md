@@ -1,11 +1,20 @@
 # Como contribuir
 
-> **Pré-lançamento (janeiro).** O repositório de código e o executável público
-> serão publicados em janeiro. Até lá, este repositório é privado; propostas
-> públicas (threads, dados, agentes) entram pelo repositório da landing:
+> **Repositório público.** Contribuições entram por **branch + PR**, com CI
+> verde. **Nenhum commit direto em `main`**; o mantenedor avalia cada PR antes
+> do merge. Threads e propostas:
 > <https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose>.
-> O mantenedor aprova e porta a mudança. Depois de janeiro, PRs de código também
-> são bem-vindos, com os gates abaixo.
+
+## Revisão antes da main
+
+- Toda mudança nasce em branch curta e vira PR para `main`.
+- `main` está protegida: checks `core`, `python`, `gates` e `spikes`, 1
+  aprovação do code owner, sem force push.
+- **Colaborador não tem escrita**: contribui por fork + PR. Só o mantenedor faz
+  o merge, depois de avaliar.
+- O mantenedor revisa escopo, testes, segredos, impacto em UX/dados e rollback.
+- Vale inclusive para o mantenedor; emergência exige PR retroativo registrado.
+- Nada é mesclado automaticamente por agente, bot ou assistente.
 
 ## Escopo
 
@@ -44,6 +53,7 @@ python -m pytest -q
 cd ..
 python tools/validate.py
 python tools/check-invariants.py
+python tools/check-secrets.py
 
 # legado TypeScript
 cd core

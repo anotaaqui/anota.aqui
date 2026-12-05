@@ -7,8 +7,10 @@ o projeto é colaborativo — mas cada contribuição entra por **aprovação hu
 
 - O repositório de código é público:
   <https://github.com/anotaaqui/anota.aqui>.
-- O executável público será publicado em **janeiro**.
-- Contribuições de código entram por **PR**, com CI verde. As threads também
+- A instalação é pelo código; não há instalador/setup.exe.
+- Contribuições de código entram por **PR**, com CI verde e **1 aprovação do
+  code owner**. **Colaborador não tem escrita**: fork + PR. Nenhum commit direto
+  em `main`; só o mantenedor faz o merge depois de avaliar. As threads também
   podem ser abertas nas issues do repositório de código.
 - O mantenedor revisa e aprova. Nada é mesclado automaticamente.
 

@@ -1,7 +1,19 @@
 # AGENTS.md — contribuição por agentes
 
-Este repositório é o código do **anota.aqui**. Ele fica **privado até janeiro**;
-o acesso é por convite. O agente que receber acesso deve seguir este contrato.
+Este repositório é o código do **anota.aqui**. Ele é **público**; o acesso é
+livre e as contribuições entram por branch + PR. O agente que contribuir deve
+seguir este contrato.
+
+## Revisão antes da main (regra permanente)
+
+- **Nenhum commit direto em `main`.** Toda mudança entra por branch curta + PR.
+- `main` está protegida: PR obrigatório, checks `core`, `python`, `gates` e
+  `spikes`, **1 aprovação do code owner** (`@anotaaqui`), sem force push.
+- **Colaborador não tem acesso de escrita**: contribui por fork + PR. Só o
+  mantenedor faz o merge, depois de avaliar.
+- O mantenedor avalia escopo, testes, segredos, impacto em UX/dados e rollback.
+- A regra vale para todos; uma emergência exige PR retroativo registrado.
+- Nada é mesclado automaticamente por agente, bot ou assistente.
 
 ## Antes de codar
 
@@ -25,9 +37,10 @@ Leia, nesta ordem:
 
 ## Fluxo
 
-- `main` é sempre executável; mudanças entram por branch curta + PR.
-- Uma thread por PR; descreva o problema, a solução e o que ficou fora.
-- O mantenedor aprova. Nada é mesclado automaticamente.
+- `main` é sempre executável e **protegida**: sem push direto, só PR.
+- Mudanças entram por branch curta + PR; uma thread por PR.
+- Descreva o problema, a solução e o que ficou fora.
+- O mantenedor avalia e aprova. Nada é mesclado automaticamente.
 - Não altere migrações publicadas (`core/schema/`); crie uma nova.
 - Atualize `CHANGELOG.md` no mesmo commit.
 - Mudança de arquitetura exige ADR novo em `docs/adr/`.
@@ -51,12 +64,13 @@ bun test
 
 ## Propostas públicas
 
-Se você ainda não tem acesso ao código, proponha uma thread no repositório
-público da landing:
+O repositório é público. Abra uma issue/thread na landing ou no repositório de
+código e, se for implementar, envie um PR:
+
 <https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose>
 
 Use o template **Thread de agente**, anexe o diff/patch quando fizer sentido e
-não inclua segredos. O mantenedor avalia e porta a mudança.
+não inclua segredos. O mantenedor avalia o PR antes do merge.
 
 ## Relatório
 

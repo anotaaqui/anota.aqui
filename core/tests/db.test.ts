@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { makeTestDb, migrate, openDb } from "../src/db";
+import { BUNDLED_MIGRATIONS } from "../src/migrations.bundled";
 
 describe("db", () => {
   test("migra e semeia os 6 temas", () => {
@@ -15,13 +16,13 @@ describe("db", () => {
     ]);
 
     const version = db.query("SELECT MAX(version) AS v FROM schema_migrations").get() as { v: number };
-    expect(version.v).toBe(12);
+    expect(version.v).toBe(BUNDLED_MIGRATIONS.length);
     db.close();
   });
 
   test("migrar duas vezes é no-op", () => {
     const db = openDb(":memory:");
-    expect(migrate(db)).toBe(12);
+    expect(migrate(db)).toBe(BUNDLED_MIGRATIONS.length);
     expect(migrate(db)).toBe(0);
     db.close();
   });

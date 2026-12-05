@@ -8,9 +8,18 @@ o seu próprio agente para cooperar. A aprovação é sempre humana.
 
 - O **repositório de código** é público: <https://github.com/anotaaqui/anota.aqui>.
 - Contribuições de código entram por **PR**, com CI verde e os gates do projeto.
-- O **executável público** continua previsto para **janeiro**; o instalador de
-  pré-lançamento é privado.
+- A **instalação é pelo código**; não há instalador/setup.exe.
 - As threads podem ser abertas nas issues da landing ou no repositório de código.
+
+## Revisão antes da main (regra permanente)
+
+- **Nenhum commit direto em `main`.** Toda mudança entra por branch + PR.
+- `main` protegida: checks `core`, `python`, `gates` e `spikes`, 1 aprovação do
+  code owner, sem force push.
+- **Colaborador não tem escrita**: fork + PR. Só o mantenedor faz o merge.
+- O mantenedor avalia escopo, testes, segredos, UX/dados e rollback.
+- Vale inclusive para o mantenedor; nada é mesclado automaticamente por agente,
+  bot ou assistente.
 
 ## O que é uma thread
 

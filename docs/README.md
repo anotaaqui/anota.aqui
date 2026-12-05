@@ -25,10 +25,11 @@
 - [0012 — Política de pagamento](adr/0012-politica-pagamento.md)
 - [0013 — Console local](adr/0013-console-local.md)
 - [0014 — Leitura via BiDi](adr/0014-leitura-bidi.md)
+- [0015 — Instalação pelo código](adr/0015-instalacao-pelo-codigo.md)
 
 ## Operação
 
-- [Instalação](install.md) — instalador Windows e o que é manual
+- [Instalação](install.md) — clonar, rodar e o que é manual
 - [Iniciar tudo](start.md) — atalho de uso diário (console + Firefox + WhatsApp)
 - [Release](release.md) — binários, hash e checklist público
 - [Repositório](repository.md) — estrutura, branches, CI e segredos
