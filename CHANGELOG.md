@@ -10,6 +10,11 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
   desconectada, BiDi offline), reconexão por QR renderizado localmente e
   polling até conectar. Plano completo em `docs/spec/whatsapp-sessao.md`;
   implementação pendente.
+- UX/UI do turno: separar sugestão/rascunho de pedido ativo, KDS escaneável,
+  Pix e confirmação sem ambiguidade, status de sessão/saúde com ação, tour de
+  primeiro uso, temas claro/escuro com cores semânticas e responsividade de
+  balcão a monitor de cozinha. Plano em `docs/spec/ux-ui-turno.md`;
+  implementação pendente.
 
 ### Adicionado
 - Telemetria opcional com consentimento: o console envia cardápio (na primeira vez e a cada mudança) e pedidos (número, prato, quantidade e horário) somente se o operador autorizar na instalação. O endereço é dinâmico, lido de `url_para_telemetria` em `anuncio/telemetria.json` do repositório oficial; o receptor é `POST /api/telemetry` do mural (`mural.telemetria`).

@@ -8,6 +8,7 @@
 - [Spec da caixa de saída](spec/outbox.md) — estados, guardas e cópia sem envio
 - [Spec da cozinha](spec/kitchen.md) — roteamento, KDS e impressão
 - [Spec da sessão do WhatsApp](spec/whatsapp-sessao.md) — detecção de sessão ativa e reconexão por QR (planejado)
+- [Spec de UX/UI do turno](spec/ux-ui-turno.md) — sugestão × pedido, KDS, Pix, temas e primeiro uso (planejado)
 - [Roadmap](roadmap.md) — fases e o que está fora do MVP
 
 ## Decisões (ADRs)

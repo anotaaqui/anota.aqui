@@ -163,6 +163,9 @@ Eventos de auditoria: `wa_sessao_qr`, `wa_sessao_ativa`, `wa_sessao_offline`
 
 ## 7. UI — Configurações → Atendimento
 
+O card segue o spec de UX/UI do turno (`docs/spec/ux-ui-turno.md`) para
+linguagem, status, botões e acessibilidade.
+
 Novo card **“Sessão do WhatsApp”**, antes de “Resposta automática”:
 
 - **Status** em pill: `Ativa` (verde), `Aguardando QR` (âmbar),
