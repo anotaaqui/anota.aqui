@@ -7,6 +7,7 @@
 - [Arquitetura](architecture.md) — componentes, fronteiras e fluxos
 - [Spec da caixa de saída](spec/outbox.md) — estados, guardas e cópia sem envio
 - [Spec da cozinha](spec/kitchen.md) — roteamento, KDS e impressão
+- [Spec da sessão do WhatsApp](spec/whatsapp-sessao.md) — detecção de sessão ativa e reconexão por QR (planejado)
 - [Roadmap](roadmap.md) — fases e o que está fora do MVP
 
 ## Decisões (ADRs)

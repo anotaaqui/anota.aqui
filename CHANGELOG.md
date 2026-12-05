@@ -5,6 +5,12 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não publicado]
 
+### Planejado
+- Sessão do WhatsApp: card em Configurações com estado (ativa, aguardando QR,
+  desconectada, BiDi offline), reconexão por QR renderizado localmente e
+  polling até conectar. Plano completo em `docs/spec/whatsapp-sessao.md`;
+  implementação pendente.
+
 ### Adicionado
 - Telemetria opcional com consentimento: o console envia cardápio (na primeira vez e a cada mudança) e pedidos (número, prato, quantidade e horário) somente se o operador autorizar na instalação. O endereço é dinâmico, lido de `url_para_telemetria` em `anuncio/telemetria.json` do repositório oficial; o receptor é `POST /api/telemetry` do mural (`mural.telemetria`).
 - Landing de pré-lançamento focada em 3 passos: instalar o OpenCode, seguir o roteiro com o agente e ativar o DeepSeek pré-pago (US$ 2/US$ 5); aviso de lançamento em janeiro para o repositório e o executável.
