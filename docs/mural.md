@@ -29,14 +29,14 @@ logs. O schema é aplicado automaticamente na subida quando o banco responde.
 ### Banco local portátil (esta máquina)
 
 PostgreSQL 16 portátil em `%LOCALAPPDATA%\anota.aqui\pgsql`, dados em
-`%LOCALAPPDATA%\anota.aqui\pgdata`, porta **5433**. O `mural.env` já está
+`%LOCALAPPDATA%\anota.aqui\pgdata`, porta **5434**. O `mural.env` já está
 gravado com a senha. Para subir o banco sem depender do `pg_ctl` (que trava em
 script não interativo):
 
 ```powershell
 $base = "$env:LOCALAPPDATA\anota.aqui"
 Start-Process -FilePath "$base\pgsql\bin\postgres.exe" `
-  -ArgumentList @("-D", "$base\pgdata", "-p", "5433") -WindowStyle Hidden
+  -ArgumentList @("-D", "$base\pgdata", "-p", "5434") -WindowStyle Hidden
 ```
 
 Para parar: `& "$base\pgsql\bin\pg_ctl.exe" -D "$base\pgdata" stop -m fast`.
