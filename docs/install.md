@@ -5,8 +5,9 @@ Instalador único para Windows que monta e valida o pipeline inteiro.
 ## Pré-lançamento (janeiro)
 
 O instalador por usuário (sem admin nem Python) do build `v0.2.0-dev.71` está
-pronto, mas **o repositório de código e o executável público serão publicados em
-janeiro**. O binário de pré-lançamento é privado e não deve ser redistribuído.
+pronto, mas **o repositório de código é público agora; o executável público será
+publicado em janeiro**. O binário de pré-lançamento é privado e não deve ser
+redistribuído.
 
 - Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe` (58,75 MB)
 - SHA256: `899eca61a1d2d317f38632b561fa7e2a4462f75a5ffeaaeb6b4019be82052c27`

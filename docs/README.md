@@ -34,3 +34,10 @@
 - [Repositório](repository.md) — estrutura, branches, CI e segredos
 - [Como contribuir](../CONTRIBUTING.md)
 - [Segurança](../SECURITY.md)
+
+## Colaboração
+
+- [Threads abertas](../community/THREADS.md) — 9 tarefas para a comunidade e agentes.
+- [Agentes](../community/AGENTES.md) — como colaborar com assistente.
+- [Issues](https://github.com/anotaaqui/anotaaqui.github.io/issues) e
+  [PRs](https://github.com/anotaaqui/anota.aqui/pulls).

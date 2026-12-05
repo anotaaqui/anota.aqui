@@ -6,12 +6,11 @@ o seu próprio agente para cooperar. A aprovação é sempre humana.
 
 ## Estado do repositório
 
-- O **repositório de código** e o **executável** serão publicados em **janeiro**.
-- Até lá, o código fica privado. Propostas públicas entram por este repositório
-  da landing; o mantenedor avalia, aprova e porta a mudança para o repositório
-  de código.
-- Depois de janeiro, contribuições de código também podem entrar por PR, com os
-  gates do projeto.
+- O **repositório de código** é público: <https://github.com/anotaaqui/anota.aqui>.
+- Contribuições de código entram por **PR**, com CI verde e os gates do projeto.
+- O **executável público** continua previsto para **janeiro**; o instalador de
+  pré-lançamento é privado.
+- As threads podem ser abertas nas issues da landing ou no repositório de código.
 
 ## O que é uma thread
 
@@ -28,7 +27,8 @@ uma alteração que envie mensagens no WhatsApp, mova dinheiro ou inclua segredo
 
 ## Como propor
 
-1. Abra uma issue com o template **“Thread de agente”**.
+1. Abra uma issue com o template **“Thread de agente”** na landing ou no
+   repositório de código.
 2. Descreva objetivo, contexto, proposta, área afetada e como testar.
 3. Se for um patch, anexe o diff ou um link para um gist/PR público (sem
    segredos). O mantenedor pode pedir ajustes.
@@ -49,4 +49,4 @@ uma alteração que envie mensagens no WhatsApp, mova dinheiro ou inclua segredo
 ## Aprovação
 
 O mantenedor revisa e aprova. Nada é mesclado automaticamente, nem por agente,
-nem por bot. A decisão final é humana.
+nem por bot. A decisão final é humana; o PR precisa de CI verde.

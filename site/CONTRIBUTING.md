@@ -5,10 +5,12 @@ o projeto é colaborativo — mas cada contribuição entra por **aprovação hu
 
 ## Estado do lançamento
 
-- O repositório de código e o executável público serão publicados em **janeiro**.
-- Até lá, o código fica privado. A colaboração pública acontece nas **threads**
-  deste repositório (landing): propostas, textos, testes, dados e agentes.
-- O mantenedor revisa, aprova e porta a mudança para o repositório de código.
+- O repositório de código é público:
+  <https://github.com/anotaaqui/anota.aqui>.
+- O executável público será publicado em **janeiro**.
+- Contribuições de código entram por **PR**, com CI verde. As threads também
+  podem ser abertas nas issues do repositório de código.
+- O mantenedor revisa e aprova. Nada é mesclado automaticamente.
 
 ## Como propor
 

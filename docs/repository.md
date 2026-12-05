@@ -3,7 +3,7 @@
 - **URL:** https://github.com/anotaaqui/anota.aqui
 - **Landing page:** https://github.com/anotaaqui/anotaaqui.github.io
 - **Site publicado:** https://anotaaqui.github.io/
-- **Visibilidade:** privado até janeiro; público em janeiro
+- **Visibilidade:** público
 - **Comunidade pública:** https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose
 - **Roteiro de instalação:** https://raw.githubusercontent.com/anotaaqui/anotaaqui.github.io/main/INSTALL_AGENT.md
 - **Branch principal:** `main`
@@ -30,14 +30,13 @@
 
 ## Colaboração
 
-- O repositório de código fica **privado até janeiro**; o executável público
-  também abre em janeiro.
-- Até lá, propostas públicas (threads, textos, testes, dados e agentes) entram
-  pela comunidade da landing:
-  <https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose>.
-- O mantenedor revisa, aprova e porta a mudança. Nada é mesclado
-  automaticamente.
-- Depois de janeiro, PRs de código também são bem-vindos, com os gates abaixo.
+- O repositório de código é **público**; o executável público será publicado em
+  **janeiro**.
+- Contribuições de código entram por **PR** para `main`, com CI verde e os gates
+  abaixo. O mantenedor revisa e aprova; nada é mesclado automaticamente.
+- As threads da comunidade ficam nas issues da landing e do repositório de
+  código:
+  <https://github.com/anotaaqui/anotaaqui.github.io/issues>.
 - O contrato para agentes convidados está em `AGENTS.md`.
 
 ## CI
@@ -74,5 +73,5 @@ git clone https://github.com/anotaaqui/anota.aqui.git
 cd anota.aqui
 ```
 
-O repositório é privado até janeiro; o clone exige autenticação do GitHub. Em
-janeiro o repositório e o executável público abrem.
+O clone é público e não exige autenticação. O executável público será
+publicado em janeiro; até lá, o instalador de pré-lançamento é privado.

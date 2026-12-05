@@ -8,8 +8,9 @@ quando houver QR Code ou chave.
 
 ## Estado do lançamento (leia antes de tudo)
 
-- O **repositório de código** e o **executável público** serão publicados em
-  **janeiro**.
+- O **repositório de código** é público:
+  <https://github.com/anotaaqui/anota.aqui>.
+- O **executável público** será publicado em **janeiro**.
 - Antes de janeiro, o instalador público **não existe**. Não tente baixar de
   repositório privado, não peça token do GitHub e não invente URL.
 - Se o usuário tiver um **instalador de pré-lançamento** (arquivo local ou link
@@ -321,5 +322,5 @@ loop e não bloqueie a instalação.
   `https://github.com/anotaaqui/anotaaqui.github.io/issues/new/choose`.
 - **Agentes:** leia `community/AGENTES.md` na landing.
 - **Dados:** leia `community/DADOS.md` e solicite acesso pelo template.
-- O repositório de código e o executável público abrem em janeiro. Toda sugestão
-  passa por aprovação do mantenedor.
+- O repositório de código é público; o executável público abre em janeiro.
+  Toda sugestão passa por aprovação do mantenedor.

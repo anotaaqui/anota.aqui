@@ -44,6 +44,17 @@ site/            site institucional estático (GitHub Pages)
 - [Instalação](docs/install.md) · [Release](docs/release.md) · [Repositório](docs/repository.md)
 - [ADRs](docs/adr/) · [Como contribuir](CONTRIBUTING.md) · [Segurança](SECURITY.md)
 
+## Colaboração
+
+O repositório é público e contribuições entram por **PR**, com CI verde. As
+tarefas abertas para a comunidade e agentes estão em
+[`community/THREADS.md`](community/THREADS.md); o contrato para agentes está em
+[`community/AGENTES.md`](community/AGENTES.md).
+
+- Threads/issues: <https://github.com/anotaaqui/anotaaqui.github.io/issues>
+- PRs: <https://github.com/anotaaqui/anota.aqui/pulls>
+- Aprovação final é humana; nada é mesclado automaticamente.
+
 ## Uso diário
 
 Crie o atalho uma vez:
@@ -63,7 +74,7 @@ Flags, logs e pré-requisitos em [docs/start.md](docs/start.md).
 ## Pré-lançamento (janeiro)
 
 O instalador por usuário (sem admin) do build `v0.2.0-dev.71` está pronto, mas
-**o repositório de código e o executável público serão publicados em janeiro**.
+**o repositório de código é público agora e o executável público será publicado em janeiro**.
 O binário de pré-lançamento é privado e não deve ser redistribuído.
 
 - Arquivo: `anota-aqui-setup-0.2.0-dev.71.exe`
@@ -131,7 +142,7 @@ python tools/check-invariants.py
 
 ## Estado
 
-`v0.2.0-dev.71`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. Instalador Windows por usuário (console + core + Firefox/BiDi) em pré-lançamento; repositório e executável público em janeiro. Atalho **Parar anota.aqui** e a jornada em vídeo na landing. O TS está congelado em `v0.1.0-dev.4`.
+`v0.2.0-dev.71`: console do produto com pedidos, cozinha, mensagens lidas do WhatsApp Web via BiDi, triagem por regras e LLM, sugestão de resposta com preenchimento do campo, cardápio, pagamentos, painel do Mercado Pago com gastos, temas e acompanhamento do cliente. Instalador Windows por usuário (console + core + Firefox/BiDi) em pré-lançamento; repositório de código público agora e o executável público em janeiro. Atalho **Parar anota.aqui** e a jornada em vídeo na landing. O TS está congelado em `v0.1.0-dev.4`.
 
 ```powershell
 cd python

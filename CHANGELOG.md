@@ -17,6 +17,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
   implementação pendente.
 
 ### Adicionado
+- Repositório de código **público** em 05/12/2026, com PRs abertos e 9 threads de colaboração na landing: sessão do WhatsApp/QR, sugestão × pedido, KDS, Pix, temas/acessibilidade, tour de primeiro uso, teste com usuário leigo, IA local e documentação de colaboração.
 - Telemetria opcional com consentimento: o console envia cardápio (na primeira vez e a cada mudança) e pedidos (número, prato, quantidade e horário) somente se o operador autorizar na instalação. O endereço é dinâmico, lido de `url_para_telemetria` em `anuncio/telemetria.json` do repositório oficial; o receptor é `POST /api/telemetry` do mural (`mural.telemetria`).
 - Landing de pré-lançamento focada em 3 passos: instalar o OpenCode, seguir o roteiro com o agente e ativar o DeepSeek pré-pago (US$ 2/US$ 5); aviso de lançamento em janeiro para o repositório e o executável.
 - `site/instalar.html`: guia público com OpenCode, roteiro, QR do WhatsApp, DeepSeek, testes e solução de problemas.
@@ -27,7 +28,7 @@ Versionamento: [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Alterado
 - Landing: topo substituído pelos passos de instalação; navbar com Instalar/Colaborar/Dados; CTA e FAQ com lançamento em janeiro; rodapé com comunidade e roteiro.
-- `README.md` e `docs/install.md`: pré-lançamento privado; repositório e executável público em janeiro; link do guia/roteiro; SHA256 atual do build `0.2.0-dev.71`.
+- `README.md` e `docs/install.md`: pré-lançamento do executável; repositório de código público agora; executável público em janeiro; link do guia/roteiro; SHA256 atual do build `0.2.0-dev.71`.
 - `docs/repository.md`: visibilidade privada até janeiro, comunidade pública e fluxo de aprovação.
 
 ## [0.2.0-dev.71] - 2026-11-26
